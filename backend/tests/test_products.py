@@ -1,11 +1,10 @@
 import asyncio
 import io
 import json
+import uuid
 
-import boto3
 import pytest
 from httpx import ASGITransport, AsyncClient
-from moto import mock_aws
 from PIL import Image
 from store import Store
 
@@ -13,19 +12,20 @@ from app.main import app
 from app.storage import get_store
 
 
-@pytest.fixture(params=["local", "s3"])
+@pytest.fixture(params=["local", "gcs"])
 def store(request, tmp_path, monkeypatch):
     if request.param == "local":
         yield Store(str(tmp_path / "bucket"))
         return
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
-    with mock_aws():
-        boto3.client("s3").create_bucket(
-            Bucket="captures", CreateBucketConfiguration={"LocationConstraint": "us-east-2"}
-        )
-        yield Store("s3://captures")
+    monkeypatch.setenv("STORAGE_EMULATOR_HOST", request.getfixturevalue("gcs_emulator"))
+    monkeypatch.setattr(
+        "google.auth.default", lambda *a, **k: (request.getfixturevalue("gcs_signing_credentials"), "test")
+    )
+    from google.cloud import storage
+
+    name = f"captures-{uuid.uuid4().hex[:8]}"
+    storage.Client(project="test").create_bucket(name)
+    yield Store(f"gs://{name}")
 
 
 def call(store, method, path, **kwargs):
@@ -128,7 +128,7 @@ def test_retire_keeps_id_and_refuses_capture(store):
 
 def test_stale_etag_retries_and_keeps_ids_contiguous(store, monkeypatch):
     if not store.bucket:
-        pytest.skip("conditional writes need S3 ETags")
+        pytest.skip("conditional writes need GCS generations")
     add_product(store, name="First")
     original = store.get_with_etag
     fired = {"once": False}
@@ -143,7 +143,7 @@ def test_stale_etag_retries_and_keeps_ids_contiguous(store, monkeypatch):
                 {"class_id": cid, "sku": f"PRD-{cid:03d}", "name": "Rival", "price": 9, "art": "can", "category": "Snacks", "retired": False}
             )
             store.put("catalog.json", json.dumps(doc).encode())
-        return data, etag  # stale ETag -> the API's IfMatch put 412s and retries
+        return data, etag  # stale generation -> the API's conditional put 412s and retries
 
     monkeypatch.setattr(store, "get_with_etag", racing_get)
     response = add_product(store, name="Mine")
@@ -156,7 +156,7 @@ def test_stale_etag_retries_and_keeps_ids_contiguous(store, monkeypatch):
 
 def test_retry_exhaustion_is_409(store, monkeypatch):
     if not store.bucket:
-        pytest.skip("conditional writes need S3 ETags")
+        pytest.skip("conditional writes need GCS generations")
     add_product(store, name="First")
     original = store.get_with_etag
 
@@ -180,7 +180,7 @@ def test_retry_exhaustion_is_409(store, monkeypatch):
 def test_seed_runs_once(store):
     import seed_catalog
 
-    root = f"s3://{store.bucket}" if store.bucket else str(store.dir)
+    root = f"gs://{store.bucket}" if store.bucket else str(store.dir)
     seed_catalog.main(root)
     assert store.exists("catalog.json")
     doc = json.loads(store.get("catalog.json"))
@@ -197,7 +197,7 @@ def test_recognize_skips_retired(store, monkeypatch):
     from app.inference import RawDetection, reset_predictor
     from app.main import require_predictor
 
-    monkeypatch.setenv("AVC_STORE", f"s3://{store.bucket}")
+    monkeypatch.setenv("AVC_STORE", f"gs://{store.bucket}")
     call(store, "PATCH", "/products/COKE-330", json={"retired": True})
     reset_catalog()
 

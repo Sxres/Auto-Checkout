@@ -2,7 +2,7 @@
 
 Usage:
     uv run --group ml python ml/scripts/import_fooddata.py fooddata ml/data/pipeline   # also annotates
-    uv run python ml/scripts/import_fooddata.py fooddata s3://bucket   # the upload triggers the annotator
+    uv run python ml/scripts/import_fooddata.py fooddata gs://bucket   # the upload triggers the annotator
 
 By duration (these iPhone files have correct headers): 20 s or more -> train, the older ~15 s
 videos -> val, under 8 s -> swipe. The capture ID is derived from the file's MD5, so a file copied
@@ -40,7 +40,7 @@ def main(src: Path, root: str) -> None:
             seen[cid] = f"{folder}/{video.name}"
             if not store.exists(f"captures/{cid}/capture.json"):
                 add_capture(store, video, sku, kind(video), cid)
-            # On S3 the upload triggers the annotator; locally nothing does
+            # On GCS the upload triggers the annotator; locally nothing does
             if not store.bucket and not store.exists(f"captures/{cid}/manifest.json"):
                 annotate(store, cid)
             print(f"{folder}/{video.name} -> {cid}")

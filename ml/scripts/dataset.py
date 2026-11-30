@@ -5,7 +5,7 @@ Usage:
     uv run python ml/scripts/dataset.py materialize ROOT VERSION OUT
     uv run --group ml yolo train cfg=ml/configs/train.yaml model=yolo11s.pt data=OUT/data.yaml
 
-ROOT is a local directory or s3://bucket with the S3 layout in ml/README.md.
+ROOT is a local directory or gs://bucket with the bucket layout in ml/README.md.
 `build` lists every `ready` capture (one with a manifest) in datasets/{version}/manifest.json and
 copies no images. `materialize` turns that manifest into a local YOLO folder: data.yaml,
 images/{train,val}/, labels/{train,val}/ with catalog class IDs, and swipes/{sku}/ (raw swipe videos).

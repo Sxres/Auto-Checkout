@@ -1,0 +1,10 @@
+# Copy to infra/terraform.tfvars and edit before deploying (terraform.tfvars is git-ignored).
+project_id = "your-gcp-project"
+region     = "us-central1"
+
+# Must be globally unique across ALL of GCS — change this before deploying.
+bucket_name = "autocheck-foodbucket"
+
+cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+# api_image and annotator_image are passed by infra/deploy.sh, which builds and pushes them.

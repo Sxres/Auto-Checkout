@@ -1,6 +1,6 @@
 # Products API (issue #20): catalog.json at the store root is the source of truth.
-# GET derives status/photos from the captures; POST and PATCH are read-modify-write with an
-# S3 conditional write (IfMatch on the read ETag), re-read and re-applied on conflict.
+# GET derives status/photos from the captures; POST and PATCH are read-modify-write with a
+# GCS conditional write (if_generation_match on the read generation), re-read and re-applied on conflict.
 
 import json
 

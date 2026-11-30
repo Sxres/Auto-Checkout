@@ -1,6 +1,6 @@
-# Capture API (issue #14): products, capture creation with a presigned S3 POST, and
+# Capture API (issue #14): products, capture creation with a signed GCS POST, and
 # capture status derived from which objects exist (no database). Storage is AVC_STORE:
-# an S3 bucket or a local directory with the same layout, via the shared Store.
+# a GCS bucket or a local directory with the same layout, via the shared Store.
 
 import json
 import uuid
@@ -59,25 +59,21 @@ def create_capture(body: CaptureRequest, request: Request, store: StoreDep) -> d
 
     capture_id = uuid.uuid4().hex
     capture = {"capture_id": capture_id, "sku": body.sku, "kind": body.kind, "created_at": now()}
-    # capture.json must exist before the video upload: on S3 that upload triggers the annotator.
+    # capture.json must exist before the video upload: on GCS that upload triggers the annotator.
     store.put(f"captures/{capture_id}/capture.json", json.dumps(capture).encode())
 
     key = f"raw/{capture_id}/source.webm"
     if store.bucket:
-        presigned = store.s3.generate_presigned_post(
-            Bucket=store.bucket,
-            Key=key,
-            Fields={"Content-Type": SOURCE_CONTENT_TYPE},
-            Conditions=[
-                ["eq", "$key", key],
-                {"Content-Type": SOURCE_CONTENT_TYPE},
-                ["content-length-range", MIN_UPLOAD_BYTES, MAX_UPLOAD_BYTES],
-            ],
-            ExpiresIn=UPLOAD_EXPIRES_IN,
+        presigned = store.signed_post(
+            key,
+            content_type=SOURCE_CONTENT_TYPE,
+            min_bytes=MIN_UPLOAD_BYTES,
+            max_bytes=MAX_UPLOAD_BYTES,
+            expires_in=UPLOAD_EXPIRES_IN,
         )
         upload = {"url": presigned["url"], "fields": presigned["fields"], "expires_in": UPLOAD_EXPIRES_IN}
     else:
-        # No S3 to presign against: the browser posts to the local upload route below.
+        # No bucket to sign against: the browser posts to the local upload route below.
         url = f"{str(request.base_url).rstrip('/')}/captures/{capture_id}/source"
         upload = {"url": url, "fields": {}, "expires_in": UPLOAD_EXPIRES_IN}
     return {"capture_id": capture_id, "upload": upload}
