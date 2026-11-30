@@ -62,7 +62,7 @@ const mock = {
           key: `raw/${capture_id}/source.webm`,
           'Content-Type': 'video/webm',
           policy: 'mock',
-          'x-amz-signature': 'mock',
+          'x-goog-signature': 'mock',
         },
         expires_in: 300,
       },
@@ -141,8 +141,8 @@ const http = {
     return request(`/captures?sku=${encodeURIComponent(sku)}`)
   },
 
-  // Presigned S3 POST. XMLHttpRequest is the only way to report real upload
-  // progress (fetch cannot). Fields go first, then the file, per the S3 POST contract.
+  // Signed GCS POST. XMLHttpRequest is the only way to report real upload
+  // progress (fetch cannot). Fields go first, then the file, per the GCS POST contract.
   uploadCapture(capture, blob, { onProgress, signal } = {}) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()

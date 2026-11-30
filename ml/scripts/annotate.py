@@ -1,11 +1,12 @@
 """Annotator: one capture in, frames + YOLO labels + manifest out (issue #12).
 
-Usage (one video and its SKU, into a local directory or an S3 bucket):
+Usage (one video and its SKU, into a local directory or a GCS bucket):
     uv run --group ml python ml/scripts/annotate.py ml/data/pipeline video.mp4 COKE-330 train
-    uv run --group ml python ml/scripts/annotate.py s3://bucket video.mp4 COKE-330 train
+    uv run --group ml python ml/scripts/annotate.py gs://bucket video.mp4 COKE-330 train
 
-On Lambda, `handler` runs on each S3 ObjectCreated event for raw/{capture_id}/source.<ext>
-(infra/annotator.Dockerfile). The layout under the root is the S3 layout in ml/README.md.
+On Cloud Run, annotator_server.py receives each GCS object.finalized event for
+raw/{capture_id}/source.<ext> through Eventarc (infra/annotator.Dockerfile). The layout
+under the root is the bucket layout in ml/README.md.
 
 Frames are sampled at 3 fps by decoded timestamp, never the header: browser WebM recordings
 have no duration and a bogus frame count. Each sampled frame is normalized to 1280x720 landscape
@@ -24,7 +25,6 @@ import tempfile
 import uuid
 from functools import cache
 from pathlib import Path
-from urllib.parse import unquote_plus
 
 import cv2
 import numpy as np
@@ -92,7 +92,7 @@ def yoloe_box(jpg: bytes) -> list[float] | None:
 def add_capture(store: Store, video: Path, sku: str, kind: str, capture_id: str | None = None) -> str:
     """What POST /captures and the browser upload do (#14): capture.json first, then the video.
 
-    On S3 the video upload is what triggers the annotator, so capture.json must already exist.
+    On GCS the video upload is what triggers the annotator, so capture.json must already exist.
     """
     capture_id = capture_id or uuid.uuid4().hex
     capture = {"capture_id": capture_id, "sku": sku, "kind": kind, "created_at": now()}
@@ -108,7 +108,7 @@ def annotate(store: Store, capture_id: str, detect=None) -> dict:
     [raw] = store.keys(f"raw/{capture_id}/")
     out = f"captures/{capture_id}"
     sampled = labelled = 0
-    with tempfile.TemporaryDirectory() as tmp:  # /tmp on Lambda
+    with tempfile.TemporaryDirectory() as tmp:
         video = Path(tmp) / Path(raw).name
         store.download(raw, video)
         for _, im in frames(video):
@@ -136,21 +136,9 @@ def annotate(store: Store, capture_id: str, detect=None) -> dict:
     return manifest
 
 
-def handler(event, context=None):
-    """Lambda entry point: annotate the capture of each raw/{capture_id}/source.<ext> in an S3 event."""
-    manifests = []
-    for record in event["Records"]:
-        prefix, capture_id, _ = unquote_plus(record["s3"]["object"]["key"]).split("/")
-        if prefix != "raw":
-            raise ValueError(f"Not a raw upload: {record['s3']['object']['key']}")
-        manifests.append(annotate(Store(f"s3://{record['s3']['bucket']['name']}"), capture_id))
-    print(json.dumps(manifests))  # CloudWatch log
-    return manifests
-
-
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Turn one video and its SKU into an annotated capture.")
-    p.add_argument("root", help="local directory or s3://bucket")
+    p.add_argument("root", help="local directory or gs://bucket")
     p.add_argument("video", type=Path)
     p.add_argument("sku", help="a sku in backend/app/catalog.json")
     p.add_argument("kind", choices=KINDS, nargs="?", default="train")

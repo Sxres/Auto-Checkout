@@ -1,11 +1,10 @@
 import asyncio
 import base64
 import json
+import uuid
 
-import boto3
 import pytest
 from httpx import ASGITransport, AsyncClient
-from moto import mock_aws
 from store import Store
 
 from app import captures
@@ -13,19 +12,20 @@ from app.main import app
 from app.storage import get_store
 
 
-@pytest.fixture(params=["local", "s3"])
+@pytest.fixture(params=["local", "gcs"])
 def store(request, tmp_path, monkeypatch):
     if request.param == "local":
         yield Store(str(tmp_path / "bucket"))
         return
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
-    with mock_aws():
-        boto3.client("s3").create_bucket(
-            Bucket="captures", CreateBucketConfiguration={"LocationConstraint": "us-east-2"}
-        )
-        yield Store("s3://captures")
+    monkeypatch.setenv("STORAGE_EMULATOR_HOST", request.getfixturevalue("gcs_emulator"))
+    monkeypatch.setattr(
+        "google.auth.default", lambda *a, **k: (request.getfixturevalue("gcs_signing_credentials"), "test")
+    )
+    from google.cloud import storage
+
+    name = f"captures-{uuid.uuid4().hex[:8]}"
+    storage.Client(project="test").create_bucket(name)
+    yield Store(f"gs://{name}")
 
 
 def call(store, method, path, **kwargs):
@@ -71,9 +71,9 @@ def test_create_capture_writes_capture_json_first(store):
     assert response.json()["upload"]["expires_in"] == 900
 
 
-def test_presigned_post_locks_key_type_and_size(store):
+def test_signed_post_locks_key_type_and_size(store):
     if not store.bucket:
-        pytest.skip("presigned POST is S3-only")
+        pytest.skip("signed POST is GCS-only")
     response = call(store, "POST", "/captures", json={"sku": "COKE-330", "kind": "train"})
     cid = response.json()["capture_id"]
     key = f"raw/{cid}/source.webm"

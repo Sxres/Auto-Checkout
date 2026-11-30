@@ -33,3 +33,9 @@ frontend/design/screenshots/
 # Local tool state
 /.serena/
 /.runs/
+/.aws-sam/
+
+# Terraform
+.terraform/
+*.tfstate*
+infra/terraform.tfvars

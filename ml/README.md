@@ -18,17 +18,17 @@ The data isn't in Git. Get it from the team Google Drive: the raw captures go in
 
 ## Annotation pipeline
 
-Turns an uploaded product video into a train-ready, annotated YOLO dataset with no hand labelling (#12). The capture UI (#18), the capture API, and the AWS deploy (#14) are implemented in `backend/app/captures.py` and `infra/template.yaml`; the retrain job is #16.
+Turns an uploaded product video into a train-ready, annotated YOLO dataset with no hand labelling (#12). The capture UI (#18), the capture API, and the GCP deploy (#14) are implemented in `backend/app/captures.py` and `infra/main.tf`; the retrain job is #16.
 
 ```text
-manager console ── POST /captures ──▶ API (Lambda) ── presigned POST ──▶ browser uploads to S3 raw/
-S3 raw/ ── ObjectCreated ──▶ annotator (Lambda container, CPU) ──▶ S3 captures/{id}/
+manager console ── POST /captures ──▶ API (Cloud Run) ── signed POST ──▶ browser uploads to GCS raw/
+GCS raw/ ── Eventarc object.finalized ──▶ annotator (Cloud Run, CPU) ──▶ GCS captures/{id}/
 retrain job (#16) ──▶ dataset build ──▶ datasets/{version}/manifest.json ──▶ materialize ──▶ yolo train
 ```
 
-One S3 bucket holds everything, and a capture's status comes from which objects exist: no database, no queue. Every command below takes a `ROOT` that is either a local directory (`ml/data/pipeline/` is ignored by Git) or `s3://bucket`, with the same layout.
+One GCS bucket holds everything, and a capture's status comes from which objects exist: no database, no queue. Every command below takes a `ROOT` that is either a local directory (`ml/data/pipeline/` is ignored by Git) or `gs://bucket`, with the same layout.
 
-### S3 layout
+### Bucket layout
 
 ```text
 catalog.json                           the product catalog (#20), seeded from backend/app/catalog.json
@@ -90,7 +90,7 @@ Same-session footage shares the hand, light, and surface with training, so its s
 uv run --group ml python ml/scripts/annotate.py ml/data/pipeline video.webm COKE-330 train
 
 # The 4 starter products in fooddata/ as captures. Locally this also annotates them;
-# on S3 the upload triggers the annotator, so run it without the ml group.
+# on GCS the upload triggers the annotator, so run it without the ml group.
 uv run --group ml python ml/scripts/import_fooddata.py fooddata ml/data/pipeline
 
 # Every ready capture -> datasets/{version}/manifest.json (prints it; copies no images)
@@ -101,7 +101,7 @@ uv run python ml/scripts/dataset.py materialize ml/data/pipeline <version> ml/da
 uv run --group ml yolo train cfg=ml/configs/train.yaml model=yolo11s.pt data=ml/datasets/auto/data.yaml name=auto
 ```
 
-`materialize` writes `data.yaml`, `images/{train,val}/`, `labels/{train,val}/` with the catalog's class IDs, and `swipes/{sku}/{capture_id}.<ext>` (the raw swipe videos, for the gate in #16). It refuses an existing folder, so two versions never mix. S3 roots use the default AWS credentials and region.
+`materialize` writes `data.yaml`, `images/{train,val}/`, `labels/{train,val}/` with the catalog's class IDs, and `swipes/{sku}/{capture_id}.<ext>` (the raw swipe videos, for the gate in #16). It refuses an existing folder, so two versions never mix. GCS roots use Application Default Credentials (`gcloud auth application-default login`).
 
 The first local annotation saves `yoloe-11l-shapes.pt` in the repo root (YOLOE-11l with the prompts set; downloads once). The import derives each capture ID from the file's MD5, so a clip copied into two product folders is imported once and a rerun skips what is already there.
 
@@ -117,35 +117,37 @@ The first local annotation saves `yoloe-11l-shapes.pt` in the repo root (YOLOE-1
 
 ### Container
 
-[`infra/annotator.Dockerfile`](../infra/annotator.Dockerfile) builds the annotator as a Lambda container image: the Python 3.12 Lambda base image, CPU PyTorch, Ultralytics, and headless OpenCV. A build stage saves YOLOE-11l with the shape prompts set (71 MB) and only that file goes into the image, so it ships no text encoder and downloads nothing at run time (`YOLO_OFFLINE=1`). The handler is `annotate.handler`, for S3 `ObjectCreated` events on `raw/`. Weights are never committed.
+[`infra/annotator.Dockerfile`](../infra/annotator.Dockerfile) builds the annotator as a Cloud Run image: Python 3.12 slim, CPU PyTorch, Ultralytics, and headless OpenCV. A build stage saves YOLOE-11l with the shape prompts set (71 MB) and only that file goes into the image, so it ships no text encoder and downloads nothing at run time (`YOLO_OFFLINE=1`). The entry point is `annotator_server:app`, a small FastAPI wrapper that receives GCS `object.finalized` events on `raw/` through Eventarc. Weights are never committed.
 
 ```bash
 docker build -f infra/annotator.Dockerfile -t annotator:local .
 ```
 
-To run it locally with no AWS account, imitate S3 with a moto server and invoke the container once through the base image's runtime interface emulator (Git Bash, repo root):
+To run it locally with no GCP account, imitate GCS with fake-gcs-server and post the event Eventarc would deliver (repo root):
 
 ```bash
 docker network create annet
-docker run -d --name moto --network annet -p 5000:5000 motoserver/moto:5.0.28
+docker run -d --name fake-gcs --network annet -p 127.0.0.1:4443:4443 \
+  fsouza/fake-gcs-server -scheme http -port 4443 -public-host fake-gcs:4443
 docker run -d --name annotator --network annet --memory=10g --cpus=6 -p 9000:8080 \
-  -e AWS_ENDPOINT_URL=http://moto:5000 -e AWS_ACCESS_KEY_ID=x -e AWS_SECRET_ACCESS_KEY=x -e AWS_REGION=us-east-2 \
+  -e STORAGE_EMULATOR_HOST=http://fake-gcs:4443 \
   annotator:local
 
 # Create the bucket and a capture, as the API and the browser upload will (#14); prints the capture ID
-export AWS_ENDPOINT_URL=http://localhost:5000 AWS_ACCESS_KEY_ID=x AWS_SECRET_ACCESS_KEY=x AWS_REGION=us-east-2
-uv run python -c "
-import sys, boto3; sys.path.insert(0, 'ml/scripts')
+STORAGE_EMULATOR_HOST=http://localhost:4443 uv run python -c "
+import sys; sys.path.insert(0, 'ml/scripts')
 from pathlib import Path
+from google.cloud import storage
 from annotate import Store, add_capture
-boto3.client('s3').create_bucket(Bucket='captures', CreateBucketConfiguration={'LocationConstraint': 'us-east-2'})
-print(add_capture(Store('s3://captures'), Path('fooddata/coca cola/IMG_1103.MOV'), 'COKE-330', 'train'))"
+storage.Client(project='local').create_bucket('captures')
+print(add_capture(Store('gs://captures'), Path('fooddata/coca cola/IMG_1103.MOV'), 'COKE-330', 'train'))"
 
-# The S3 event Lambda would get; prints the manifest
-curl -XPOST http://localhost:9000/2015-03-31/functions/function/invocations \
-  -d '{"Records":[{"s3":{"bucket":{"name":"captures"},"object":{"key":"raw/<capture_id>/source.mov"}}}]}'
+# The GCS event Eventarc would deliver; the annotator logs the manifest (docker logs annotator)
+curl -XPOST http://localhost:9000/ \
+  -H 'Content-Type: application/json' \
+  -d '{"bucket":"captures","name":"raw/<capture_id>/source.mov"}'
 
-docker rm -f annotator moto && docker network rm annet
+docker rm -f annotator fake-gcs && docker network rm annet
 ```
 
 ### Limits and catalog changes
@@ -206,7 +208,7 @@ A product name describes the brand, not the thing in the hand; the shape word do
 
 **CPU speed.** 247 ms per frame on 6 desktop threads, about 25 s for the ~95 frames of one video.
 
-**Container timing, local Docker.** Run with Lambda's CPU and memory limits imitated by Docker; Lambda's own CPUs may be slower, so the real numbers come from the first deploy (#14).
+**Container timing, local Docker.** Run with the cloud CPU and memory limits imitated by Docker; Cloud Run's own CPUs may differ, so the real numbers come from the first deploy (#14).
 
 | Date | Limits | Image | 31 s iPhone HEVC video (93 frames) | 31 s Chrome VP8 WebM (88 frames) | Peak memory |
 | --- | --- | --- | --- | --- | --- |
@@ -214,16 +216,14 @@ A product name describes the brand, not the thing in the hand; the shape word do
 | 2026-11-18 (prototype) | 3 GB, ~1.8 vCPU (if the account is capped) | 2.76 GB | 98 s | 67 s | 0.8 GB |
 | 2026-11-18 (`infra/annotator.Dockerfile`) | 10 GB, 6 vCPU | 2.79 GB | 43–68 s, 93 sampled / 90 labelled | – | 0.85 GB |
 
-Model load takes about 2 s, and starting a container and loading the model about 6 s. The container's boxes match the GPU run on the same video: the same 90 frames, every box at IoU ≥ 0.999. A 6-frame swipe clip takes 1 s and writes only its manifest. All of this is far inside Lambda's 15 minute limit, at about US$0.01 per video at 10 GB. A GPU would need a SageMaker job or an EC2 instance that takes minutes to start or costs money while idle, to save about a minute per video, so the annotator stays on CPU Lambda unless a video needs more than 15 minutes, more than 10 GB, or a GPU.
+Model load takes about 2 s, and starting a container and loading the model about 6 s. The container's boxes match the GPU run on the same video: the same 90 frames, every box at IoU ≥ 0.999. A 6-frame swipe clip takes 1 s and writes only its manifest. All of this is far inside Cloud Run's 15 minute request timeout, at about US$0.01 per video at 4 GiB. A GPU would need a Vertex AI job or a Compute Engine instance that takes minutes to start or costs money while idle, to save about a minute per video, so the annotator stays on CPU Cloud Run unless a video needs more than 15 minutes, more memory, or a GPU.
 
 ### First deploy measurements (#14)
 
-To be recorded on the first real Lambda deploy (the local Docker numbers above imitate Lambda's
-limits; Lambda's own CPUs may be slower). Measure the annotator's cold start (first invocation
-after a deploy and after being idle), time per 30 s video, and peak memory from CloudWatch Logs
-and the invocation reports. If the account caps Lambda memory at 3 GB, run at 3 GB (about
-1.6 min per video) and note it here. This account (405145778116) caps Lambda at 3008 MB, so the
-annotator runs at 3008 MB.
+To be recorded on the first real Cloud Run deploy (the local Docker numbers above imitate the
+cloud limits; Cloud Run's own CPUs may differ). Measure the annotator's cold start (first request
+after a deploy and after scaling to zero), time per 30 s video, and peak memory from Cloud Logging
+and the Cloud Run metrics. The annotator runs at 4 GiB / 2 CPU, one request at a time.
 
 | Date | Memory | Cold start (after deploy / after idle) | Time per 30 s video | Peak memory |
 | --- | --- | --- | --- | --- |

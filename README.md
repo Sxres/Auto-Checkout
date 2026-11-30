@@ -15,7 +15,7 @@ The starter scaffold runs a Svelte kiosk screen and a FastAPI health endpoint. S
 | Frontend | Svelte and Vite |
 | Backend | FastAPI |
 | ML | YOLO26 and PyTorch (planned) |
-| Cloud | AWS — SAM, Lambda, S3 (capture API + annotator) |
+| Cloud | GCP — Cloud Run, Cloud Storage, Eventarc (capture API + annotator) |
 
 ## Run Locally
 
@@ -55,38 +55,39 @@ npm ci
 npm run dev
 ```
 
-## Deploy to AWS
+## Deploy to GCP
 
-The capture API and annotator deploy with AWS SAM from [`infra/template.yaml`](infra/template.yaml)
-into `us-east-2` (issue #14). You need the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html),
-Docker, and an account whose deploying user can use CloudFormation, IAM, S3, Lambda, ECR, API
-Gateway, and CloudWatch Logs.
+The capture API and annotator deploy to Cloud Run with Terraform from [`infra/main.tf`](infra/main.tf)
+into `us-central1` (issue #14). You need the [gcloud CLI](https://cloud.google.com/sdk/docs/install),
+[Terraform](https://developer.hashicorp.com/terraform/install), Docker, and a billed GCP project
+whose deploying user can use Cloud Run, Cloud Storage, Eventarc, Artifact Registry, Pub/Sub, and IAM.
 
-1. Set a globally unique `BucketName` in [`samconfig.toml`](samconfig.toml).
-2. Build the container images (needs Docker), then deploy — SAM pushes them to ECR:
+1. Copy [`infra/terraform.tfvars.example`](infra/terraform.tfvars.example) to `infra/terraform.tfvars`
+   and set your `project_id` and a globally unique `bucket_name`.
+2. Build the container images (needs Docker), push them to Artifact Registry, and create the stack:
 
    ```bash
-   sam build
-   sam deploy
+   infra/deploy.sh
    ```
 
-3. Point the console at the stack. From the stack outputs, set `frontend/.env`:
+3. Point the console at the stack. From the Terraform outputs, set `frontend/.env`:
 
    ```bash
-   VITE_CAPTURE_API_URL=<ApiUrl output>
+   VITE_CAPTURE_API_URL=<api_url output>
    ```
 
 4. Import the 4 starter products into the bucket (the upload triggers the annotator):
 
    ```bash
-   uv run python ml/scripts/import_fooddata.py fooddata s3://<BucketName output>
+   uv run python ml/scripts/import_fooddata.py ml/data/fooddata gs://<bucket_name output>
    ```
 
 `/recognize` answers 503 on the capture API — recognition runs on the GPU box (#21). Teardown
 removes everything except the bucket (captures and models are retained):
 
 ```bash
-sam delete
+terraform -chdir=infra state rm google_storage_bucket.capture
+terraform -chdir=infra destroy
 ```
 
 See [`infra/README.md`](infra/README.md) for the stack's resources and [`ml/README.md`](ml/README.md)

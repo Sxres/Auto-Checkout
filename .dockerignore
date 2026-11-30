@@ -10,4 +10,5 @@
 docs
 ml
 !ml/scripts/annotate.py
+!ml/scripts/annotator_server.py
 !ml/scripts/store.py

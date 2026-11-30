@@ -1,22 +1,22 @@
-"""Annotator, dataset build, materialize, and import, on a local directory and on mocked S3.
+"""Annotator, dataset build, materialize, and import, on a local directory and on fake GCS.
 
 The detector is faked, so no GPU or weights are needed; fixture videos are written with cv2.
 """
 
+import asyncio
+import base64
 import json
 import shutil
-
-import boto3
-import cv2
-import numpy as np
-import pytest
-from moto import mock_aws
-from PIL import Image
+import uuid
 
 import annotate
+import cv2
 import import_fooddata
-from annotate import Store, add_capture, frames, handler
+import numpy as np
+import pytest
+from annotate import Store, add_capture, frames
 from dataset import build, classes, materialize
+from PIL import Image
 
 BOX = [0.5, 0.5, 0.25, 0.5]
 
@@ -31,20 +31,21 @@ def video(path, seconds, fps=10, size=(64, 48)):
     return path
 
 
-@pytest.fixture(params=["local", "s3"])
+@pytest.fixture(params=["local", "gcs"])
 def store(request, tmp_path, monkeypatch):
     monkeypatch.setattr(annotate, "yoloe_box", lambda jpg: BOX)
     if request.param == "local":
         yield Store(str(tmp_path / "bucket"))
         return
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-2")
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
-    with mock_aws():
-        boto3.client("s3").create_bucket(
-            Bucket="captures", CreateBucketConfiguration={"LocationConstraint": "us-east-2"}
-        )
-        yield Store("s3://captures")
+    monkeypatch.setenv("STORAGE_EMULATOR_HOST", request.getfixturevalue("gcs_emulator"))
+    monkeypatch.setattr(
+        "google.auth.default", lambda *a, **k: (request.getfixturevalue("gcs_signing_credentials"), "test")
+    )
+    from google.cloud import storage
+
+    name = f"captures-{uuid.uuid4().hex[:8]}"
+    storage.Client(project="test").create_bucket(name)
+    yield Store(f"gs://{name}")
 
 
 def test_samples_first_frame_at_or_after_each_third_of_a_second(tmp_path):
@@ -92,13 +93,40 @@ def test_swipe_capture_gets_only_a_manifest(store, tmp_path):
     assert store.keys(f"captures/{cid}/") == [f"captures/{cid}/capture.json", f"captures/{cid}/manifest.json"]
 
 
-def test_lambda_handler_annotates_the_uploaded_capture(store, tmp_path):
+def test_eventarc_event_annotates_the_uploaded_capture(store, tmp_path):
     if not store.bucket:
-        pytest.skip("the handler reads S3 events")
+        pytest.skip("the server reads GCS events")
+    from annotator_server import app
+    from httpx import ASGITransport, AsyncClient
+
     cid = add_capture(store, video(tmp_path / "turn.mp4", 1), "HEINZ-570", "val")
-    event = {"Records": [{"s3": {"bucket": {"name": "captures"}, "object": {"key": f"raw/{cid}/source.mp4"}}}]}
-    [m] = handler(event)
+    event = {"bucket": store.bucket, "name": f"raw/{cid}/source.mp4"}
+
+    async def run():
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+            return await client.post("/", json=event)
+
+    assert asyncio.run(run()).status_code == 204
+    assert store.exists(f"captures/{cid}/manifest.json")
+    m = json.loads(store.get(f"captures/{cid}/manifest.json"))
     assert m["frames"] == {"sampled": 3, "labelled": 3}
+
+
+def test_eventarc_pubsub_envelope_annotates_the_uploaded_capture(store, tmp_path):
+    if not store.bucket:
+        pytest.skip("the server reads GCS events")
+    from annotator_server import app
+    from httpx import ASGITransport, AsyncClient
+
+    cid = add_capture(store, video(tmp_path / "turn.mp4", 1), "HEINZ-570", "val")
+    obj = json.dumps({"bucket": store.bucket, "name": f"raw/{cid}/source.mp4"}).encode()
+    event = {"message": {"data": base64.b64encode(obj).decode(), "messageId": "1"}}
+
+    async def run():
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+            return await client.post("/", json=event)
+
+    assert asyncio.run(run()).status_code == 204
     assert store.exists(f"captures/{cid}/manifest.json")
 
 
@@ -145,7 +173,7 @@ def test_import_turns_fooddata_into_captures(store, tmp_path):
     video(src / "nutella" / "IMG_4.MOV", 1.5)
     shutil.copy(src / "coca cola" / "IMG_3.MOV", src / "nutella" / "IMG_9.MOV")
 
-    import_fooddata.main(src, f"s3://{store.bucket}" if store.bucket else str(store.dir))
+    import_fooddata.main(src, f"gs://{store.bucket}" if store.bucket else str(store.dir))
     captures = [json.loads(store.get(k)) for k in store.keys("captures/") if k.endswith("/capture.json")]
     assert sorted((c["sku"], c["kind"]) for c in captures) == [
         ("COKE-330", "swipe"),
@@ -154,9 +182,9 @@ def test_import_turns_fooddata_into_captures(store, tmp_path):
         ("NUT-750", "swipe"),  # the copy of IMG_3 in nutella/ is skipped
     ]
     manifests = [k for k in store.keys("captures/") if k.endswith("/manifest.json")]
-    assert len(manifests) == (0 if store.bucket else 4)  # on S3 the upload triggers the annotator
+    assert len(manifests) == (0 if store.bucket else 4)  # on GCS the upload triggers the annotator
 
-    import_fooddata.main(src, f"s3://{store.bucket}" if store.bucket else str(store.dir))
+    import_fooddata.main(src, f"gs://{store.bucket}" if store.bucket else str(store.dir))
     assert len([k for k in store.keys("captures/") if k.endswith("/capture.json")]) == 4
 
 

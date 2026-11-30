@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Barcode-free self-checkout kiosk for grocery stores, powered by computer vision."
 requires-python = ">=3.12"
 dependencies = [
-    "boto3>=1.35,<2",
     "fastapi>=0.115,<1",
+    "google-cloud-storage>=3,<4",
     "pillow>=11,<14",
     "python-multipart>=0.0.20,<1",
     "uvicorn>=0.34,<1",
@@ -13,9 +13,9 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    # The annotator's light dependencies (ml/scripts/annotate.py), so CI can test it
+    # The annotator's light dependencies (ml/scripts/annotate.py), so CI can test it.
+    # Cloud-store tests run against fake-gcs-server in Docker (see the conftest fixtures).
     "httpx>=0.28,<1",
-    "moto[s3]>=5,<6",
     "opencv-python-headless>=4.10",
     "pytest>=8,<10",
     "ruff>=0.9,<1",
@@ -33,7 +33,7 @@ ml = [
 [tool.uv]
 package = false
 # ultralytics wants opencv-python, but both it and the headless build install cv2 over each other;
-# keep only headless, as the annotator's Lambda image does
+# keep only headless, as the annotator's container image does
 override-dependencies = ["opencv-python; sys_platform == 'never'"]
 
 [[tool.uv.index]]

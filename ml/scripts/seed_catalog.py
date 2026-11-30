@@ -1,11 +1,11 @@
 """One-off seed of catalog.json into the store (issue #20).
 
 Usage:
-    uv run python ml/scripts/seed_catalog.py s3://bucket
+    uv run python ml/scripts/seed_catalog.py gs://bucket
     uv run python ml/scripts/seed_catalog.py ml/data/pipeline
 
 Writes backend/app/catalog.json into the store root only if catalog.json is not already there
-(IfNoneMatch="*"), so a rerun never overwrites edits. After this the repo file is only the
+(if_none_match="*"), so a rerun never overwrites edits. After this the repo file is only the
 local-dev seed. Default dependencies only — no cv2/numpy, so it runs without the ml group.
 """
 
