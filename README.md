@@ -15,7 +15,7 @@ The starter scaffold runs a Svelte kiosk screen and a FastAPI health endpoint. S
 | Frontend | Svelte and Vite |
 | Backend | FastAPI |
 | ML | YOLO26 and PyTorch (planned) |
-| Cloud | GCP — Cloud Run, Cloud Storage, Eventarc (capture API + annotator) |
+| Cloud | GCP — Cloud Run, Cloud Storage, Pub/Sub (capture API + annotator) |
 
 ## Run Locally
 
@@ -60,7 +60,7 @@ npm run dev
 The capture API and annotator deploy to Cloud Run with Terraform from [`infra/main.tf`](infra/main.tf)
 into `us-central1` (issue #14). You need the [gcloud CLI](https://cloud.google.com/sdk/docs/install),
 [Terraform](https://developer.hashicorp.com/terraform/install), Docker, and a billed GCP project
-whose deploying user can use Cloud Run, Cloud Storage, Eventarc, Artifact Registry, Pub/Sub, and IAM.
+whose deploying user can use Cloud Run, Cloud Storage, Artifact Registry, Pub/Sub, and IAM.
 
 1. Copy [`infra/terraform.tfvars.example`](infra/terraform.tfvars.example) to `infra/terraform.tfvars`
    and set your `project_id` and a globally unique `bucket_name`.
@@ -87,7 +87,7 @@ removes everything except the bucket (captures and models are retained):
 
 ```bash
 terraform -chdir=infra state rm google_storage_bucket.capture
-terraform -chdir=infra destroy
+terraform -chdir=infra destroy -var="api_image=unused" -var="annotator_image=unused"
 ```
 
 See [`infra/README.md`](infra/README.md) for the stack's resources and [`ml/README.md`](ml/README.md)

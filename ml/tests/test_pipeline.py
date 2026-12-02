@@ -130,6 +130,41 @@ def test_eventarc_pubsub_envelope_annotates_the_uploaded_capture(store, tmp_path
     assert store.exists(f"captures/{cid}/manifest.json")
 
 
+@pytest.mark.parametrize("exc_name", ["ValueError", "FileNotFoundError", "NotFound"])
+def test_annotator_server_acks_permanent_errors(monkeypatch, exc_name):
+    import annotator_server
+    from google.api_core.exceptions import NotFound
+    from httpx import ASGITransport, AsyncClient
+
+    excs = {
+        "ValueError": ValueError("No frames"),
+        "FileNotFoundError": FileNotFoundError("capture.json"),
+        "NotFound": NotFound("capture.json"),
+    }
+    monkeypatch.setattr(annotator_server, "Store", lambda root: root)
+    monkeypatch.setattr(annotator_server, "annotate", lambda s, cid: (_ for _ in ()).throw(excs[exc_name]))
+
+    async def run():
+        async with AsyncClient(transport=ASGITransport(app=annotator_server.app), base_url="http://testserver") as c:
+            return await c.post("/", json={"bucket": "b", "name": "raw/cid1/source.mp4"})
+
+    assert asyncio.run(run()).status_code == 204
+
+
+def test_annotator_server_retries_transient_errors(monkeypatch):
+    import annotator_server
+    from httpx import ASGITransport, AsyncClient
+
+    monkeypatch.setattr(annotator_server, "Store", lambda root: root)
+    monkeypatch.setattr(annotator_server, "annotate", lambda s, cid: (_ for _ in ()).throw(RuntimeError("boom")))
+
+    async def run():
+        async with AsyncClient(transport=ASGITransport(app=annotator_server.app), base_url="http://testserver") as c:
+            return await c.post("/", json={"bucket": "b", "name": "raw/cid1/source.mp4"})
+
+    assert asyncio.run(run()).status_code == 500
+
+
 def test_build_and_materialize_use_catalog_class_ids(store, tmp_path):
     assert classes() == {"0": "COKE-330", "1": "HEINZ-570", "2": "BJ-473", "3": "NUT-750"}
     train = add_capture(store, video(tmp_path / "a.mp4", 1), "HEINZ-570", "train")

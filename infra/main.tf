@@ -1,6 +1,7 @@
 # Auto Vision Checkout capture stack (issue #14, migrated from AWS SAM to GCP): one GCS
 # bucket, the capture API (FastAPI on Cloud Run), and the #12 annotator (Cloud Run triggered
-# by Eventarc on raw/ uploads). Recognition (#21) and retrain (#16) add to this stack later.
+# by a Pub/Sub push subscription on raw/ uploads). Recognition (#21) and retrain (#16) add
+# to this stack later.
 
 terraform {
   required_version = ">= 1.5"
@@ -29,7 +30,6 @@ data "google_storage_project_service_account" "gcs_account" {
 resource "google_project_service" "services" {
   for_each = toset([
     "run.googleapis.com",
-    "eventarc.googleapis.com",
     "storage.googleapis.com",
     "artifactregistry.googleapis.com",
     "pubsub.googleapis.com",
@@ -82,9 +82,9 @@ resource "google_service_account" "annotator" {
   display_name = "Auto Checkout annotator"
 }
 
-resource "google_service_account" "eventarc" {
-  account_id   = "avc-eventarc"
-  display_name = "Auto Checkout Eventarc trigger"
+resource "google_service_account" "pubsub_push" {
+  account_id   = "avc-pubsub-push"
+  display_name = "Auto Checkout Pub/Sub push"
 }
 
 # The annotator's read role is split from list: GCS IAM conditions scope object reads, but
@@ -151,10 +151,12 @@ resource "google_service_account_iam_member" "api_signer" {
   member             = "serviceAccount:${google_service_account.api.email}"
 }
 
-resource "google_project_iam_member" "eventarc_receiver" {
-  project = var.project_id
-  role    = "roles/eventarc.eventReceiver"
-  member  = "serviceAccount:${google_service_account.eventarc.email}"
+# Pub/Sub mints OIDC tokens as avc-pubsub-push through its Google-managed service agent.
+resource "google_service_account_iam_member" "pubsub_token_creator" {
+  service_account_id = google_service_account.pubsub_push.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:service-${data.google_project.project.number}@gcp-sa-pubsub.iam.gserviceaccount.com"
+  depends_on         = [google_project_service.services]
 }
 
 # GCS publishes object events to Pub/Sub through this Google-managed service agent;
@@ -186,7 +188,7 @@ resource "google_cloud_run_v2_service" "api" {
     timeout         = "60s"
 
     scaling {
-      max_instance_count = 10
+      max_instance_count = 3
     }
 
     containers {
@@ -206,6 +208,9 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       resources {
+        # Explicit request-based billing: Terraform defaults cpu_idle to false whenever
+        # resources {} is set, which switches Cloud Run to instance-based billing (no free tier).
+        cpu_idle = true
         limits = {
           cpu    = "1"
           memory = "1Gi"
@@ -227,13 +232,14 @@ resource "google_cloud_run_v2_service" "annotator" {
 
   template {
     service_account = google_service_account.annotator.email
-    timeout         = "900s"
+    # Matches Pub/Sub's 600s max ack deadline so a running annotation is never redelivered.
+    timeout = "600s"
     # One annotation at a time: Cloud Run's filesystem is in-memory and counts against RAM,
     # and two concurrent torch runs would risk OOM.
     max_instance_request_concurrency = 1
 
     scaling {
-      max_instance_count = 5
+      max_instance_count = 2
     }
 
     containers {
@@ -249,6 +255,8 @@ resource "google_cloud_run_v2_service" "annotator" {
       }
 
       resources {
+        # Request-based billing: only bill CPU while actively annotating a request.
+        cpu_idle = true
         limits = {
           cpu    = "6"
           memory = "4Gi"
@@ -275,12 +283,14 @@ resource "google_cloud_run_v2_service_iam_member" "annotator_invoker" {
   name     = google_cloud_run_v2_service.annotator.name
   location = var.region
   role     = "roles/run.invoker"
-  member   = "serviceAccount:${google_service_account.eventarc.email}"
+  member   = "serviceAccount:${google_service_account.pubsub_push.email}"
 }
 
-# Eventarc can only filter GCS events by bucket, not object prefix, so a bucket notification
-# publishes just raw/ uploads to a topic and Eventarc routes that topic to the annotator. The
-# annotator writes captures/, which never matches the raw/ prefix, so it cannot trigger itself.
+# A bucket notification publishes only raw/ uploads to Pub/Sub, and a direct push subscription
+# invokes the annotator. The annotator writes captures/, which never matches raw/, so it cannot
+# trigger itself. Using Pub/Sub push directly (instead of Eventarc) lets us set a 600s ack
+# deadline — Eventarc's hidden subscription defaults to 10s, which causes duplicate deliveries
+# while a ~1-2 min video is still annotating — and bound retries with a short retention window.
 resource "google_pubsub_topic" "raw_uploads" {
   name       = "avc-raw-uploads"
   depends_on = [google_project_service.services]
@@ -296,35 +306,35 @@ resource "google_storage_notification" "raw_uploads" {
   depends_on = [google_project_iam_member.gcs_publisher]
 }
 
-# No retry_policy: retries are on by default (setting max_attempts would disable them).
-resource "google_eventarc_trigger" "raw_uploads" {
-  name     = "avc-raw-uploads"
-  location = var.region
+resource "google_pubsub_subscription" "raw_uploads" {
+  name  = "avc-raw-uploads"
+  topic = google_pubsub_topic.raw_uploads.id
 
-  matching_criteria {
-    attribute = "type"
-    value     = "google.cloud.pubsub.topic.v1.messagePublished"
+  # 600s is Pub/Sub's max ack deadline and matches the annotator timeout.
+  ack_deadline_seconds = 600
+  # Drop unacked messages after 30 min (enough to drain a bulk import, never a 7-day loop).
+  message_retention_duration = "1800s"
+
+  expiration_policy {
+    ttl = ""
   }
 
-  transport {
-    pubsub {
-      topic = google_pubsub_topic.raw_uploads.id
+  retry_policy {
+    minimum_backoff = "60s"
+    maximum_backoff = "600s"
+  }
+
+  push_config {
+    push_endpoint = google_cloud_run_v2_service.annotator.uri
+
+    oidc_token {
+      service_account_email = google_service_account.pubsub_push.email
     }
   }
-
-  destination {
-    cloud_run_service {
-      service = google_cloud_run_v2_service.annotator.name
-      region  = var.region
-      path    = "/"
-    }
-  }
-
-  service_account = google_service_account.eventarc.email
 
   depends_on = [
-    google_project_iam_member.eventarc_receiver,
     google_cloud_run_v2_service_iam_member.annotator_invoker,
+    google_service_account_iam_member.pubsub_token_creator,
     google_storage_notification.raw_uploads,
   ]
 }

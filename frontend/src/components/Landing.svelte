@@ -1,4 +1,5 @@
 <script>
+  import DotPattern from '../lib/DotPattern.svelte'
   import Icon from '../lib/Icon.svelte'
   import { app, go, startCheckout } from '../lib/state.svelte.js'
 
@@ -39,14 +40,8 @@
 
 <div class="landing">
   <!-- Hero -->
-  <section class="hero">
-    <h1 class="hero-title">Less scanning.<br />More going.</h1>
-    <p class="hero-sub">Start a checkout with the camera view.</p>
-    <div class="hero-art" aria-hidden="true">
-      <span class="art"><Icon name="basket" size={56} stroke={1.5} /></span>
-      <span class="art scan"><Icon name="scan" size={56} stroke={1.5} /></span>
-      <span class="art"><Icon name="checkCircle" size={56} stroke={1.5} /></span>
-    </div>
+  <section class="hero" aria-label="Self-checkout">
+    <DotPattern />
     <button class="btn-red start" onclick={startCheckout}>Start checkout</button>
   </section>
 
@@ -99,6 +94,8 @@
   }
 
   .hero {
+    position: relative;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     min-height: 620px;
@@ -107,45 +104,31 @@
     border-radius: 14px;
     animation: fadeUp 0.4s ease both;
   }
-  .hero-title {
-    margin-top: 60px;
-    font-size: clamp(34px, 3.4vw, 48px);
-    line-height: 1.375;
-    font-weight: 800;
-    letter-spacing: -0.5px;
-    color: var(--surface);
-  }
-  .hero-sub {
-    margin-top: 20px;
-    font-size: 14px;
-    line-height: 1;
-    color: var(--bg);
-  }
-  .hero-art {
-    margin-top: 48px;
-    margin-bottom: 48px;
-    height: 188px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-around;
-    background: var(--dark2);
-    border-radius: 10px;
-  }
-  .art {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--surface);
-  }
-  .art.scan {
-    color: var(--red);
+  .hero::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 150px;
+    background: linear-gradient(
+      to top,
+      rgba(23, 23, 23, 0.72) 0%,
+      rgba(23, 23, 23, 0.25) 55%,
+      rgba(23, 23, 23, 0) 100%
+    );
+    pointer-events: none;
+    z-index: 1;
   }
   .start {
+    position: relative;
+    z-index: 2;
     margin-top: auto;
     height: 56px;
     width: 100%;
     font-size: 13px;
+    background: #bc3623;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
   }
 
   .gate {
@@ -295,14 +278,12 @@
       grid-auto-rows: max-content;
       padding: 32px;
     }
-    .hero,
+    .hero {
+      min-height: 360px;
+    }
     .gate {
       min-height: 0;
     }
-    .hero-title {
-      margin-top: 24px;
-    }
-    .start,
     .unlock {
       margin-top: 32px;
     }
