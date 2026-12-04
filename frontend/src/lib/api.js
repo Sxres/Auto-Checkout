@@ -77,10 +77,11 @@ export async function fetchVersions() {
 }
 
 async function retrainRequest(method) {
-  // { state: idle | running | done | failed, seed, epoch, epochs, version, log } — on the GPU box only
+  // { state: idle | running | done | failed, seed, epoch, epochs, version, log }. The capture API starts the
+  // training VM (#28); without it (local dev on a GPU laptop) the local API runs the job itself.
   let response
   try {
-    response = await fetch(`${API_URL}/retrain`, { method })
+    response = await fetch(`${CAPTURE_URL ?? API_URL}/retrain`, { method })
   } catch {
     throw new RecognizeError('network', 'Could not reach the training service.')
   }

@@ -1,7 +1,9 @@
+import contextlib
 import io
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
@@ -66,6 +68,15 @@ def require_predictor() -> Predictor:
         ) from exc
 
 
+def mark_activity() -> None:
+    # The recognition VM's idle stop counts minutes since this file last changed (#28): an open
+    # kiosk tab keeps the CPU busy, so CPU load can't tell a forgotten kiosk from a working one.
+    path = os.environ.get("AVC_ACTIVITY_FILE")
+    if path:
+        with contextlib.suppress(OSError):
+            Path(path).touch()
+
+
 def error(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status, detail={"code": code, "message": message})
 
@@ -110,6 +121,8 @@ async def recognize(
             )
         )
     detections.sort(key=lambda d: d.confidence, reverse=True)
+    if detections:
+        mark_activity()
 
     items: list[Item] = []
     seen: set[str] = set()

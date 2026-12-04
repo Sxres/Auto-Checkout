@@ -61,29 +61,30 @@ python ml/scripts/publish_model.py runs/detect/retrain/weights/best.pt gs://<buc
   --gate runs/detect/retrain/gate.json --dataset <version>
 ```
 
-## Cloud GPU box (issue #21)
+## Cloud recognition VM (issues #21 and #28)
 
-Recognition runs in Docker on a Compute Engine `g2-standard-4` + NVIDIA L4 (`us-central1`, static
-external IP, port `8000` restricted to `allowed_cidrs`). Manage the box with [`infra/gpu.sh`](../../infra/gpu.sh):
+Recognition runs in Docker on a Compute Engine `c3-standard-8`, CPU only (`us-central1`, static
+external IP, port `8000` restricted to `allowed_cidrs`); retrains run on a separate L4 VM. Manage it
+with [`infra/vm.sh`](../../infra/vm.sh):
 
 ```bash
-infra/gpu.sh push     # build infra/gpu.Dockerfile and push to Artifact Registry
-infra/gpu.sh start    # start the VM, wait for /health, and print http://<gpu_ip>:8000
-infra/gpu.sh status   # inspect VM status, static URL, and /health
-infra/gpu.sh stop     # stop the VM
+infra/vm.sh push      # build infra/gpu.Dockerfile and push to Artifact Registry
+infra/vm.sh start     # start the VM, wait for /health, and print http://<recognize_ip>:8000
+infra/vm.sh status    # inspect VM status, static URL, and /health
+infra/vm.sh stop      # stop the VM
 ```
 
-Point the kiosk laptop's `frontend/.env` at the box while keeping `VITE_CAPTURE_API_URL` on the
+Point the kiosk laptop's `frontend/.env` at the VM while keeping `VITE_CAPTURE_API_URL` on the
 Cloud Run capture API:
 
 ```bash
-VITE_API_URL=http://<gpu_ip>:8000
+VITE_API_URL=http://<recognize_ip>:8000
 VITE_CAPTURE_API_URL=<api_url output>
 ```
 
-**Idle stop:** A cron job on the VM checks 1-minute average CPU (and GPU utilization) every minute
-and stops the instance automatically after 60 consecutive minutes below 5%. Running
-`infra/gpu.sh start` brings it back on the same static URL with whatever `models/latest.json`
+**Idle stop:** A cron job on the VM checks every minute when `/recognize` last found a product
+and stops the instance automatically after 15 minutes without one (an open kiosk tab showing an empty counter does not keep it up). Running
+`infra/vm.sh start` brings it back on the same static URL with whatever `models/latest.json`
 currently names. See [`infra/README.md`](../../infra/README.md) for IAM, firewall, and Terraform
 details.
 
@@ -92,7 +93,8 @@ details.
 | Target | Time per `/recognize` | Time to charge (enter view → basket) | Sustained req/s | Notes |
 | --- | --- | --- | --- | --- |
 | Local RTX 4060 (laptop) | ~90 ms (incl. frame + HTTP) | ~200 ms (`VOTE_TO_ADD=1.5`) | ~11 req/s | Measured in #8 (`POLL_MS=80`, 640px edge) |
-| Compute Engine L4 (`us-central1-c`) | ~240 ms (cold single-shot; ~26 ms RTT) | _pending sustained benchmark_ | _pending sustained benchmark_ | Live L4 deploy verified (#21, 640×480 JPEG) |
+| Compute Engine L4 (`us-central1-c`) | ~240 ms (cold single-shot; ~26 ms RTT) | _not measured_ | _not measured_ | #21 box, replaced by the CPU VM in #28 |
+| Compute Engine `c3-standard-8` CPU (`us-central1-a`) | 130 ms p50, 149 ms p90 (50 sequential requests, ~50 ms RTT) | ~300–400 ms estimated (2–3 frames to reach the 1.5 vote) | ~7.5 req/s | #28, 640×360 JPEG from a laptop; a new connection per request |
 
 ## Catalog
 

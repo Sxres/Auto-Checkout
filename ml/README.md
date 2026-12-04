@@ -39,7 +39,8 @@ captures/{capture_id}/labels/*.txt     YOLO boxes with a placeholder class 0 (tr
 captures/{capture_id}/manifest.json    written last by the annotator
 datasets/{version}/manifest.json       written by the dataset build
 models/{version}/best.pt, report.json  written by the retrain job (#16), refused models included
-models/latest.json                     {version, weights, dataset}: the model the GPU box serves (#21)
+models/latest.json                     {version, weights, dataset}: the model the recognition VM serves (#21)
+training/status.json                   {state, seed, epoch, epochs, version, log, updated}: the current or last retrain (#28)
 ```
 
 `capture_id` is a uuid4 hex, `version` a UTC timestamp like `20261118T120000Z`. Frames are named by their sample number (`0000.jpg`, `0001.jpg`, ...), so a gap means that frame had no box.
@@ -275,11 +276,11 @@ Each fine-tuned checkpoint is then run on every frame of the 20 short swipe clip
 
 ## Retrain (#16)
 
-"Start training" on the console's Retraining page calls `POST /retrain` on the GPU box, which runs
-[`scripts/retrain.py`](scripts/retrain.py) in the box's container. The same command runs locally against a local store:
+"Start training" on the console's Retraining page calls `POST /retrain` on the capture API, which starts
+the L4 training VM; it runs [`scripts/retrain.py`](scripts/retrain.py) in the shared image and powers off (#28). The same command runs locally against a local store:
 
 ```bash
-uv run --group ml python ml/scripts/retrain.py gs://autocheckout-412      # on the box (POST /retrain does this)
+uv run --group ml python ml/scripts/retrain.py gs://autocheckout-412      # on the training VM (POST /retrain does this)
 uv run --group ml python ml/scripts/retrain.py ml/data/bucket             # local copy of the bucket, RTX 4060
 ```
 
@@ -303,18 +304,20 @@ uv run --group ml python ml/scripts/retrain.py ml/data/bucket             # loca
 the picked seed's swipe totals per product) plus `seeds: [{seed, epochs, val_map50, swipes}]` (each with every clip's
 outcome), `picked_seed`, `images` (labelled train + val frames) and `minutes`. `GET /models` lists every report, newest
 first, with `latest` marked. It reads only the bucket, so it also works on the capture API while the box is stopped.
-`GET /retrain` returns `{state: idle|running|done|failed, seed, epoch, epochs, version, log}`.
+`GET /retrain` returns `{state: idle|running|done|failed, seed, epoch, epochs, version, log, updated}` from
+`training/status.json`, which the run rewrites on every epoch line. A run still marked running while
+the training VM is stopped is reported as failed.
 
 Swipe clips come from the same session as the training takes, so these scores are optimistic.
 
 ### Retrain measurements
 
-Training shares the L4 with live recognition, so record kiosk request time during a run as well as without one.
+Since #28, training runs on its own L4 VM and recognition on a CPU VM, so a run should not change kiosk request time; record both to check.
 
 | Date | Where | Data | Minutes (3 seeds) | Cost | Picked seed swipes | Kiosk request time (idle / training) |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-03 | RTX 4060, local store | 5 products, 702 frames, 25 swipes | 37 (12.4 / 12.3 / 9.5 per seed, plus ~3 to score) | — | seed 0: 13 right, 1 wrong, 11 rescan (refused; the starter model gets 11 / 3 / 11). Seeds 1 and 2: 14 / 0 / 11 and 18 / 0 / 7 | — |
-| _pending_ | g2-standard-4 + L4 | 5 products, 25 swipes | | | | |
+| 2026-12-04 | g2-standard-4 + L4 (`us-central1-a`), started by `POST /retrain` | 5 products, 702 frames, 25 swipes | 29.1 (~32 of VM time with boot and image pull) | ≈ US$0.40 | seed 0: 19 right, 1 wrong, 5 rescan (passed and published; the previous latest gets 12 / 4 / 9). Seeds 1 and 2: 15 / 0 / 10 and 16 / 2 / 7 | 130 ms p50 on the CPU VM (not measured during the run) |
 
 The 4060 row was gated at `VOTE_TO_ADD` 2.5.
 

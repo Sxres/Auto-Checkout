@@ -82,7 +82,7 @@ whose deploying user can use Cloud Run, Cloud Storage, Artifact Registry, Pub/Su
    uv run python ml/scripts/import_fooddata.py ml/data/fooddata gs://<bucket_name output>
    ```
 
-`/recognize` answers 503 on the capture API — recognition runs on the GPU box (#21). Teardown
+`/recognize` answers 503 on the capture API — recognition runs on the recognition VM (#21, #28). Teardown
 removes everything except the bucket (captures and models are retained):
 
 ```bash

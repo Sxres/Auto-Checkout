@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Manage the Compute Engine GPU recognition box (issue #21).
-# Needs gcloud (and Docker for `push`).
+# Manage the Compute Engine recognition VM (issues #21 and #28) and the image both VMs run.
+# The L4 training VM needs no commands: the console's "Start training" starts it and it powers off
+# after the run. Needs gcloud (and Docker for `push`).
 #
 # Usage:
-#   infra/gpu.sh push     Build infra/gpu.Dockerfile and push to Artifact Registry
-#   infra/gpu.sh start    Start the GPU VM, wait until /health responds, and print its URL
-#   infra/gpu.sh stop     Stop the GPU VM (stops hourly VM/GPU billing; keeps static IP)
-#   infra/gpu.sh status   Show VM state, static URL, and /health status
+#   infra/vm.sh push      Build infra/gpu.Dockerfile and push to Artifact Registry (both VMs pull it)
+#   infra/vm.sh start     Start the recognition VM, wait until /health responds, and print its URL
+#   infra/vm.sh stop      Stop the recognition VM (stops hourly billing; keeps the static IP)
+#   infra/vm.sh status    Show both VMs' state, the static URL, and /health status
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,15 +17,15 @@ tf_out() {
 
 PROJECT=${PROJECT:-$(gcloud config get-value project 2>/dev/null)}
 REGION=${REGION:-us-central1}
-INSTANCE=${INSTANCE:-$(tf_out gpu_instance_id)}
-INSTANCE=${INSTANCE:-avc-gpu}
-ZONE=${ZONE:-$(tf_out gpu_zone)}
-ZONE=${ZONE:-us-central1-c}
+INSTANCE=${INSTANCE:-$(tf_out recognize_instance)}
+INSTANCE=${INSTANCE:-avc-recognize}
+ZONE=${ZONE:-$(tf_out recognize_zone)}
+ZONE=${ZONE:-us-central1-a}
 REGISTRY="$REGION-docker.pkg.dev/$PROJECT/auto-checkout"
 
 resolve_ip() {
   local ip
-  ip=$(tf_out gpu_ip)
+  ip=$(tf_out recognize_ip)
   if [[ -z "$ip" ]]; then
     ip=$(gcloud compute instances describe "$INSTANCE" \
       --project="$PROJECT" --zone="$ZONE" \
@@ -42,7 +43,7 @@ cmd_push() {
   docker push "$REGISTRY/gpu:$tag"
   docker push "$REGISTRY/gpu:latest"
   echo "Pushed $REGISTRY/gpu:latest (and :$tag)"
-  echo "If $INSTANCE is already running, stop and start it (or restart the container) to pull the new image."
+  echo "If $INSTANCE is already running, stop and start it (or restart the container) to pull the new image. The training VM pulls it on its next run."
 }
 
 cmd_start() {
@@ -57,14 +58,14 @@ cmd_start() {
   fi
   url="http://$ip:8000"
 
-  echo "Waiting for recognition API at $url/health (first boot, image pull, and CUDA warmup can take several minutes)..."
+  echo "Waiting for recognition API at $url/health (first boot and the image pull can take several minutes)..."
   local deadline=$((SECONDS + 600))
   while (( SECONDS < deadline )); do
     if curl -fsS --max-time 3 "$url/health" >/dev/null 2>&1; then
       echo ""
-      echo "GPU box is ready: $url"
+      echo "Recognition VM is ready: $url"
       echo "Set frontend/.env: VITE_API_URL=$url"
-      echo "Billing: ~US$0.71/h while running. Auto-stops after ~1 h idle; manual stop: infra/gpu.sh stop"
+      echo 'Billing: ~US$0.40/h while running. Auto-stops after 15 min with no product detected; manual stop: infra/vm.sh stop'
       return 0
     fi
     printf '.'
@@ -94,6 +95,7 @@ cmd_status() {
   if [[ -n "$url" ]]; then
     echo "URL:      $url"
   fi
+  echo "Training: $(gcloud compute instances describe "${TRAIN:-avc-gpu}" --project="$PROJECT" --zone="${TRAIN_ZONE:-$(tf_out train_zone)}" --format='get(status)' 2>/dev/null || echo NOT_FOUND)"
   if [[ "$state" == "RUNNING" && -n "$url" ]]; then
     if curl -fsS --max-time 3 "$url/health" >/dev/null 2>&1; then
       echo "Health:   ok"
