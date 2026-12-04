@@ -12,12 +12,15 @@ rather than failing at import time.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AVC_MODEL_PATH` | `ml/model/best.pt` | Checkpoint to load, once, on first request |
-| `AVC_CONF_THRESHOLD` | `0.25` | Minimum detection confidence |
+| `AVC_MODEL_PATH` | `ml/model/best.pt` | Local `.pt` checkpoint, or a pointer JSON (`gs://<bucket>/models/latest.json` or local `models/latest.json`) |
+| `AVC_STORE` | _(unset; repo `catalog.json`)_ | Store root (`gs://<bucket>` or local dir) whose `catalog.json` maps class IDs to names/prices (#20) |
+| `AVC_CONF_THRESHOLD` | `0.35` | Minimum detection confidence |
+| `AVC_MODEL_POLL_SECONDS` | `60` | Poll interval when `AVC_MODEL_PATH` points to `latest.json` |
+| `AVC_MODEL_CACHE_DIR` | `<tmp>/avc-models` | Local disk directory for weights downloaded from `latest.json` |
 | `AVC_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed kiosk origins |
 
-The checkpoint is git-ignored (`*.pt`). Get `best.pt` from the team Google Drive and place it at
-`ml/model/best.pt`, or point `AVC_MODEL_PATH` elsewhere. Install the runtime with
+The checkpoint is git-ignored (`*.pt`). For local runs, get `best.pt` from the team Google Drive
+and place it at `ml/model/best.pt`, or point `AVC_MODEL_PATH` elsewhere. Install the runtime with
 `uv sync --group ml`.
 
 The checkpoint is loaded and warmed up with one dummy inference during application startup, so
@@ -25,6 +28,68 @@ the first customer scan is fast. Loading plus CUDA warmup takes roughly 50s on a
 without it the first scan would block for that long. If the weights or runtime are missing,
 startup logs a warning and `/recognize` returns `503` — the service still boots and `/health`
 still passes.
+
+### Promoted model hot-swap (`latest.json`, issue #21)
+
+When `AVC_MODEL_PATH` points to a JSON pointer such as `gs://<bucket>/models/latest.json`
+(`{"version", "weights", "dataset"}`):
+
+1. At startup, the service downloads the weights named by `weights`, loads them, warms up the
+   detector with a dummy 640×640 frame, and loads `catalog.json` from `AVC_STORE`.
+2. A background daemon thread polls `latest.json` every `AVC_MODEL_POLL_SECONDS` (default 60 s).
+3. Whenever `version` changes, the thread downloads, loads, and warms up the new model and reloads
+   `catalog.json` **off the request path**, then swaps the predictor reference atomically — live
+   `/recognize` scans never block or fail during the swap.
+4. If reading `latest.json`, downloading weights, loading, or warming up fails, the error is logged
+   and the current model keeps serving.
+
+Publish the starter 4-product `ml/model/best.pt` (`--force` bypasses the swipe-clip gate) with:
+
+```bash
+uv run python ml/scripts/publish_model.py ml/model/best.pt gs://<bucket> --force
+```
+
+For retrained checkpoints, run the swipe-clip accuracy gate first and pass `--gate gate.json`
+(`publish_model.py` refuses to promote weights without a passing gate matching their SHA-256):
+
+```bash
+python ml/scripts/gate.py gs://<bucket> /tmp/ds-<version> runs/detect/retrain/weights/best.pt
+python ml/scripts/publish_model.py runs/detect/retrain/weights/best.pt gs://<bucket> \
+  --gate runs/detect/retrain/gate.json --dataset <version>
+```
+
+## Cloud GPU box (issue #21)
+
+Recognition runs in Docker on a Compute Engine `g2-standard-4` + NVIDIA L4 (`us-central1`, static
+external IP, port `8000` restricted to `allowed_cidrs`). Manage the box with [`infra/gpu.sh`](../../infra/gpu.sh):
+
+```bash
+infra/gpu.sh push     # build infra/gpu.Dockerfile and push to Artifact Registry
+infra/gpu.sh start    # start the VM, wait for /health, and print http://<gpu_ip>:8000
+infra/gpu.sh status   # inspect VM status, static URL, and /health
+infra/gpu.sh stop     # stop the VM
+```
+
+Point the kiosk laptop's `frontend/.env` at the box while keeping `VITE_CAPTURE_API_URL` on the
+Cloud Run capture API:
+
+```bash
+VITE_API_URL=http://<gpu_ip>:8000
+VITE_CAPTURE_API_URL=<api_url output>
+```
+
+**Idle stop:** A cron job on the VM checks 1-minute average CPU (and GPU utilization) every minute
+and stops the instance automatically after 60 consecutive minutes below 5%. Running
+`infra/gpu.sh start` brings it back on the same static URL with whatever `models/latest.json`
+currently names. See [`infra/README.md`](../../infra/README.md) for IAM, firewall, and Terraform
+details.
+
+### Latency and throughput (kiosk laptop)
+
+| Target | Time per `/recognize` | Time to charge (enter view → basket) | Sustained req/s | Notes |
+| --- | --- | --- | --- | --- |
+| Local RTX 4060 (laptop) | ~90 ms (incl. frame + HTTP) | ~200 ms (`VOTE_TO_ADD=1.5`) | ~11 req/s | Measured in #8 (`POLL_MS=80`, 640px edge) |
+| Compute Engine L4 (`us-central1-c`) | ~240 ms (cold single-shot; ~26 ms RTT) | _pending sustained benchmark_ | _pending sustained benchmark_ | Live L4 deploy verified (#21, 640×480 JPEG) |
 
 ## Catalog
 

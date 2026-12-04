@@ -11,7 +11,13 @@ from starlette.concurrency import run_in_threadpool
 
 from .captures import router as captures_router
 from .catalog import product_for
-from .inference import ModelUnavailable, Predictor, get_predictor
+from .inference import (
+    ModelUnavailable,
+    Predictor,
+    get_predictor,
+    start_model_watcher,
+    stop_model_watcher,
+)
 from .products import router as products_router
 from .schemas import Detection, ImageSize, Item, RecognizeResponse
 
@@ -19,19 +25,13 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 logger = logging.getLogger(__name__)
 
 
-def warm_up() -> None:
-    # Loading the checkpoint and the first CUDA inference together take ~50s. Doing it
-    # here keeps that wait out of the first customer's scan.
-    get_predictor().predict(Image.new("RGB", (640, 640)))
-
-
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    await run_in_threadpool(start_model_watcher)
     try:
-        await run_in_threadpool(warm_up)
-    except ModelUnavailable as exc:
-        logger.warning("Recognition unavailable at startup: %s", exc)
-    yield
+        yield
+    finally:
+        stop_model_watcher()
 
 
 app = FastAPI(title="Auto Vision Checkout API", lifespan=lifespan)

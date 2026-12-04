@@ -7,4 +7,17 @@ bucket_name = "autocheck-foodbucket"
 
 cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+# Team IPs allowed to reach the GPU box on ports 8000 and 22 (issue #21).
+# Find yours with: curl -s https://ifconfig.me
+allowed_cidrs = ["YOUR.PUBLIC.IP.HERE/32"]
+
+# Optional: override the default GPU zone (northamerica-northeast1-b/c and us-central1-a/b/c offer L4s).
+# gpu_zone = "us-central1-c"
+
+# Optional billing safety net: a monthly project budget that emails the billing admins at
+# 50/90/100% spend (and forecasted 100%). Strongly recommended with a GPU in the stack.
+# billing_account_id = "XXXXXX-XXXXXX-XXXXXX"   # gcloud billing accounts list
+# monthly_budget_amount = 50
+# budget_currency = "USD"                        # match your billing account's currency (e.g. CAD)
+
 # api_image and annotator_image are passed by infra/deploy.sh, which builds and pushes them.

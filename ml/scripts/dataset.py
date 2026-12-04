@@ -13,12 +13,14 @@ images/{train,val}/, labels/{train,val}/ with catalog class IDs, and swipes/{sku
 
 import argparse
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
 from annotate import KINDS, Store
 
 CATALOG = Path(__file__).resolve().parents[2] / "backend" / "app" / "catalog.json"
+WORKERS = 8  # parallel downloads in materialize, the default of GCS transfer_manager
 
 
 def classes(store: Store | None = None) -> dict[str, str]:
@@ -52,29 +54,43 @@ def build(store: Store, version: str | None = None) -> dict:
     return manifest
 
 
-def materialize(store: Store, version: str, out: Path) -> None:
+def materialize(store: Store, version: str, out: Path, workers: int = WORKERS) -> None:
     out.mkdir(parents=True, exist_ok=False)  # never mix two versions in one folder
     m = json.loads(store.get(f"datasets/{version}/manifest.json"))
     class_id = {sku: i for i, sku in m["classes"].items()}
-    # shortcut: one request per file; add a thread pool when downloads slow the retrain down
-    for split in ("train", "val"):
+    splits = ("train", "val")
+    for split in splits:
         (out / "labels" / split).mkdir(parents=True)
-        for cid in m["captures"][split]:
-            sku = json.loads(store.get(f"captures/{cid}/manifest.json"))["sku"]
-            for key in store.keys(f"captures/{cid}/labels/"):
-                stem = f"{cid}_{Path(key).stem}"
-                box = store.get(key).decode().split()[1:]  # stored class is a placeholder
-                (out / "labels" / split / f"{stem}.txt").write_text(f"{class_id[sku]} {' '.join(box)}\n")
-                store.download(f"captures/{cid}/images/{Path(key).stem}.jpg", out / "images" / split / f"{stem}.jpg")
-    for cid in m["captures"]["swipe"]:
-        sku = json.loads(store.get(f"captures/{cid}/manifest.json"))["sku"]
-        [raw] = store.keys(f"raw/{cid}/")
-        store.download(raw, out / "swipes" / sku / f"{cid}{Path(raw).suffix}")
+        (out / "images" / split).mkdir(parents=True)
+
+    # One request per object, so fetch in parallel; the GCS client is shared across threads, like
+    # google.cloud.storage.transfer_manager does. Any failed download raises and fails the run.
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        cids = [cid for kind in (*splits, "swipe") for cid in m["captures"][kind]]
+        sku = dict(zip(cids, pool.map(lambda cid: json.loads(store.get(f"captures/{cid}/manifest.json"))["sku"], cids)))
+
+        def frame(job: tuple[str, str, str]) -> None:
+            split, cid, key = job
+            stem = f"{cid}_{Path(key).stem}"
+            box = store.get(key).decode().split()[1:]  # stored class is a placeholder
+            (out / "labels" / split / f"{stem}.txt").write_text(f"{class_id[sku[cid]]} {' '.join(box)}\n")
+            store.download(f"captures/{cid}/images/{Path(key).stem}.jpg", out / "images" / split / f"{stem}.jpg")
+
+        def swipe(cid: str) -> None:
+            [raw] = store.keys(f"raw/{cid}/")
+            store.download(raw, out / "swipes" / sku[cid] / f"{cid}{Path(raw).suffix}")
+
+        jobs = []
+        for split in splits:
+            keys = pool.map(lambda cid: store.keys(f"captures/{cid}/labels/"), m["captures"][split])
+            jobs += [(split, cid, key) for cid, ks in zip(m["captures"][split], keys) for key in ks]
+        list(pool.map(frame, jobs))
+        list(pool.map(swipe, m["captures"]["swipe"]))
+
     names = "\n".join(f"  {i}: {sku}" for i, sku in m["classes"].items())
     (out / "data.yaml").write_text(
         f"# Dataset {version}, from ml/scripts/dataset.py\ntrain: images/train\nval: images/val\nnames:\n{names}\n"
     )
-
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -84,9 +100,10 @@ if __name__ == "__main__":
     mat.add_argument("root")
     mat.add_argument("version")
     mat.add_argument("out", type=Path)
+    mat.add_argument("--workers", type=int, default=WORKERS, help=f"Parallel downloads (default {WORKERS})")
     a = p.parse_args()
     if a.cmd == "build":
         print(json.dumps(build(Store(a.root)), indent=2))
     else:
-        materialize(Store(a.root), a.version, a.out)
+        materialize(Store(a.root), a.version, a.out, workers=a.workers)
         print(f"Wrote {a.out / 'data.yaml'}")

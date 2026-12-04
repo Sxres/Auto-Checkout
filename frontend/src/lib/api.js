@@ -91,7 +91,8 @@ export async function recognizeItems(frame) {
 
   let response
   try {
-    response = await fetch(`${API_URL}/recognize`, { method: 'POST', body })
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined
+    response = await fetch(`${API_URL}/recognize`, { method: 'POST', body, signal })
   } catch {
     throw new RecognizeError('network', 'Could not reach the recognition service.')
   }

@@ -8,13 +8,16 @@
 
 import json
 import os
-from functools import lru_cache
+import threading
 from pathlib import Path
 from typing import Any
 
 from store import Store
 
 CATALOG_PATH = Path(__file__).with_name("catalog.json")
+
+_cache_lock = threading.Lock()
+_catalog_cache: dict[str | None, dict[int, dict[str, Any]]] = {}
 
 
 def _repo_catalog() -> dict[str, Any]:
@@ -27,8 +30,7 @@ def read_catalog(store: Store) -> dict[str, Any]:
     return json.loads(data) if data is not None else _repo_catalog()
 
 
-@lru_cache(maxsize=8)
-def _load_by_root(root: str | None) -> dict[int, dict[str, Any]]:
+def _fetch_by_root(root: str | None) -> dict[int, dict[str, Any]]:
     if root is not None:
         data, _ = Store(root).get_with_etag("catalog.json")
         doc = json.loads(data) if data is not None else _repo_catalog()
@@ -39,8 +41,25 @@ def _load_by_root(root: str | None) -> dict[int, dict[str, Any]]:
 
 def load_catalog() -> dict[int, dict[str, Any]]:
     """Cached class_id -> product for /recognize. Reads the store catalog when AVC_STORE is set,
-    else the repo file; skips retired products. Cleared by reset_catalog when the model reloads."""
-    return _load_by_root(os.environ.get("AVC_STORE"))
+    else the repo file; skips retired products. Updated by reload_catalog/reset_catalog on model swap."""
+    root = os.environ.get("AVC_STORE")
+    with _cache_lock:
+        cached = _catalog_cache.get(root)
+    if cached is not None:
+        return cached
+    fresh = _fetch_by_root(root)
+    with _cache_lock:
+        _catalog_cache[root] = fresh
+    return fresh
+
+
+def reload_catalog() -> dict[int, dict[str, Any]]:
+    """Fetch the catalog off the request path and swap it into the cache atomically."""
+    root = os.environ.get("AVC_STORE")
+    fresh = _fetch_by_root(root)
+    with _cache_lock:
+        _catalog_cache[root] = fresh
+    return fresh
 
 
 def product_for(class_id: int) -> dict[str, Any] | None:
@@ -48,4 +67,5 @@ def product_for(class_id: int) -> dict[str, Any] | None:
 
 
 def reset_catalog() -> None:
-    _load_by_root.cache_clear()
+    with _cache_lock:
+        _catalog_cache.clear()
