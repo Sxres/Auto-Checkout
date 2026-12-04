@@ -7,11 +7,15 @@ bucket_name = "autocheck-foodbucket"
 
 cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
-# Team IPs allowed to reach the GPU box on ports 8000 and 22 (issue #21).
+# Team IPs allowed to reach the VMs on ports 8000 and 22 (issues #21 and #28).
 # Find yours with: curl -s https://ifconfig.me
 allowed_cidrs = ["YOUR.PUBLIC.IP.HERE/32"]
 
-# Optional: override the default GPU zone (northamerica-northeast1-b/c and us-central1-a/b/c offer L4s).
+# Optional: the recognition VM (CPU) and its zone, which must share the region with the static IP.
+# recognize_zone = "us-central1-a"
+# recognize_machine_type = "c3-standard-8"
+
+# Optional: override the L4 training VM zone (us-central1-a/b/c offer L4s).
 # gpu_zone = "us-central1-c"
 # gpu_machine_type = "g2-standard-8"  # 8 vCPU / 32 GB, faster retrains; fall back to g2-standard-4 if out of stock
 

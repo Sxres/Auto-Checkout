@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Compute Engine startup script for the L4 training VM (issue #28). Every boot is one retrain:
+# pull the image, run `python -m app.training` (ml/scripts/retrain.py, progress in the bucket's
+# training/status.json), then power off whatever happened. The capture API's POST /retrain starts
+# this VM; scheduling.max_run_duration in main.tf stops it if this script never gets that far.
+set -uo pipefail
+trap 'echo "avc-train: powering off"; poweroff' EXIT
+
+export HOME=/root
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+REGION="${region}"
+GPU_IMAGE="${gpu_image}"
+BUCKET_NAME="${bucket_name}"
+
+# This disk used to be the #21 recognition box: drop its idle-stop cron (that VM's job now) and its
+# --restart unless-stopped recognition container, which Docker would bring back on every boot.
+rm -f /etc/cron.d/avc-idle-stop
+docker rm -f avc-gpu 2>/dev/null || true
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "avc-train: installing docker.io..."
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get -o DPkg::Lock::Timeout=120 update -qq
+  apt-get -o DPkg::Lock::Timeout=120 install -y -qq docker.io
+  if command -v nvidia-ctk >/dev/null 2>&1; then
+    nvidia-ctk runtime configure --runtime=docker
+  fi
+  systemctl enable --now docker
+  systemctl restart docker
+fi
+for _ in $(seq 1 30); do
+  docker info >/dev/null 2>&1 && break
+  sleep 2
+done
+
+# Docker auth to Artifact Registry via the metadata token (no gcloud on the box).
+curl -fsS -H "Metadata-Flavor: Google" \
+  "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' \
+  | docker login -u oauth2accesstoken --password-stdin "https://$REGION-docker.pkg.dev"
+if ! docker pull "$GPU_IMAGE" && ! docker image inspect "$GPU_IMAGE" >/dev/null 2>&1; then
+  echo "avc-train: no image $GPU_IMAGE (push it with infra/vm.sh push)" >&2
+  exit 1
+fi
+
+# Swap: a memory spike past the 16 GB of RAM slows the run instead of the OOM killer ending it.
+if ! swapon --show=NAME --noheadings | grep -qx /swapfile; then
+  [[ -f /swapfile ]] || { fallocate -l 8G /swapfile && chmod 600 /swapfile && mkswap /swapfile; }
+  swapon /swapfile || echo "avc-train: WARNING no swap" >&2
+fi
+
+# --shm-size: DataLoader workers pass batches through /dev/shm; Docker's 64 MB default crashes them.
+docker run --rm --name avc-train --gpus all --shm-size=4g \
+  -e AVC_STORE="gs://$BUCKET_NAME" \
+  -w /app/backend \
+  "$GPU_IMAGE" python -m app.training
+echo "avc-train: retrain exited $?"
+# Name an OOM kill in the serial console, where a failed run is investigated.
+dmesg | grep -i 'out of memory\|killed process' | sed 's/^/avc-train: /' || true

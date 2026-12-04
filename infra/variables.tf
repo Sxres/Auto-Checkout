@@ -33,18 +33,30 @@ variable "annotator_image" {
 variable "gpu_zone" {
   type        = string
   default     = "us-central1-c"
-  description = "Zone for the GPU Compute Engine VM (must offer the gpu_machine_type / nvidia-l4, e.g. northamerica-northeast1-b/c or us-central1-a/b/c)."
+  description = "Zone for the L4 training VM (must offer the gpu_machine_type / nvidia-l4, e.g. us-central1-a/b/c)."
 }
 
 variable "gpu_machine_type" {
   type        = string
   default     = "g2-standard-4"
-  description = "G2 machine for the L4 (an L4 attaches only to G2). g2-standard-8 doubles vCPUs and RAM, so retrain data loading runs faster (#16); stock permitting."
+  description = "G2 machine for the L4 training VM (an L4 attaches only to G2). g2-standard-8 doubles vCPUs and RAM, so retrain data loading runs faster (#16); stock permitting."
+}
+
+variable "recognize_zone" {
+  type        = string
+  default     = "us-central1-a"
+  description = "Zone for the CPU recognition VM. Must be in the same region as the static IP (var.region)."
+}
+
+variable "recognize_machine_type" {
+  type        = string
+  default     = "c3-standard-8"
+  description = "Recognition VM machine. c3-standard-8 ran YOLO11s at about 20 fps on CPU (#28); one kiosk needs 11-15."
 }
 
 variable "allowed_cidrs" {
   type        = list(string)
-  description = "CIDR blocks allowed to reach the GPU box on TCP 8000 and 22 (team IPs, e.g. [\"1.2.3.4/32\"])."
+  description = "CIDR blocks allowed to reach the VMs on TCP 8000 and 22 (team IPs, e.g. [\"1.2.3.4/32\"])."
 
   validation {
     condition     = length(var.allowed_cidrs) > 0
@@ -55,13 +67,13 @@ variable "allowed_cidrs" {
 variable "gpu_image" {
   type        = string
   default     = ""
-  description = "Optional override for the GPU container image. Defaults to <region>-docker.pkg.dev/<project_id>/auto-checkout/gpu:latest."
+  description = "Optional override for the container image both VMs run. Defaults to <region>-docker.pkg.dev/<project_id>/auto-checkout/gpu:latest."
 }
 
 variable "gpu_idle_minutes" {
   type        = number
-  default     = 60
-  description = "Stop the GPU VM after this many consecutive minutes below 5% average CPU and GPU utilization."
+  default     = 15
+  description = "Stop the recognition VM after this many minutes with no product detected. The training VM powers off after each run."
 }
 
 variable "billing_account_id" {
@@ -73,7 +85,7 @@ variable "billing_account_id" {
 variable "monthly_budget_amount" {
   type        = number
   default     = 50
-  description = "Monthly project budget for the alert emails. The GPU box alone is ~US$0.71/h while running (~US$515/month if never stopped)."
+  description = "Monthly project budget for the alert emails. The recognition VM is ~US$0.40/h while running; the L4 training VM ~US$0.71/h, only during a retrain."
 }
 
 variable "budget_currency" {

@@ -103,6 +103,17 @@ def test_no_detections_is_a_success():
     }
 
 
+def test_only_a_detection_counts_as_activity(tmp_path, monkeypatch):
+    activity = tmp_path / "last-detection"
+    monkeypatch.setenv("AVC_ACTIVITY_FILE", str(activity))
+
+    post(png_bytes(), predictor=FakePredictor([]))
+    assert not activity.exists()
+
+    post(png_bytes(), predictor=FakePredictor([RawDetection(0, 0.93, (64, 48, 192, 240))]))
+    assert activity.exists()
+
+
 def test_unknown_class_id_is_ignored():
     predictor = FakePredictor([RawDetection(99, 0.99, (0, 0, 10, 10))])
     response = post(png_bytes(), predictor=predictor)

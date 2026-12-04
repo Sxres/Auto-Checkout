@@ -205,6 +205,11 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "AVC_CORS_ORIGINS"
         value = join(",", var.cors_origins)
       }
+      env {
+        # POST /retrain starts this VM (#28)
+        name  = "AVC_TRAIN_INSTANCE"
+        value = "projects/${var.project_id}/zones/${var.gpu_zone}/instances/${google_compute_instance.gpu.name}"
+      }
 
       resources {
         # Explicit request-based billing: Terraform defaults cpu_idle to false whenever
@@ -339,16 +344,22 @@ resource "google_pubsub_subscription" "raw_uploads" {
 }
 
 # ==============================================================================================
-# GPU recognition & retrain box (issue #21; retrain runs in the same image in #16)
+# Recognition VM (CPU, serves /recognize) and L4 training VM (runs one retrain per boot), #21/#28.
+# Both run the same image (gpu.Dockerfile); its CUDA torch runs on CPU on the recognition VM.
 # ==============================================================================================
 
 locals {
   gpu_image  = var.gpu_image != "" ? var.gpu_image : "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}/gpu:latest"
-  gpu_region = replace(var.gpu_zone, "/-[^-]+$/", "")
+  gpu_region = replace(var.recognize_zone, "/-[^-]+$/", "") # the static IP's region
+}
+
+data "google_compute_image" "debian" {
+  project = "debian-cloud"
+  family  = "debian-12"
 }
 
 # Ubuntu 22.04 Deep Learning Base GPU VM image (ships NVIDIA 580 driver and nvidia-container-toolkit;
-# Docker itself is installed on first boot by gpu-startup.sh.tftpl).
+# Docker itself is installed on first boot by train-startup.sh.tftpl).
 # Resolved by family so the template holds no pinned image ID; boot_disk image changes are ignored after create.
 data "google_compute_image" "dlvm" {
   project = "deeplearning-platform-release"
@@ -357,7 +368,26 @@ data "google_compute_image" "dlvm" {
 
 resource "google_service_account" "gpu" {
   account_id   = "avc-gpu"
-  display_name = "Auto Checkout GPU recognition and retrain"
+  display_name = "Auto Checkout L4 training VM"
+}
+
+resource "google_service_account" "recognize" {
+  account_id   = "avc-recognize"
+  display_name = "Auto Checkout recognition VM"
+}
+
+# Read catalog.json and models/ (it hot-swaps on models/latest.json); it writes nothing.
+resource "google_storage_bucket_iam_member" "recognize_read" {
+  bucket = google_storage_bucket.capture.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.recognize.email}"
+}
+
+resource "google_artifact_registry_repository_iam_member" "recognize_pull" {
+  repository = google_artifact_registry_repository.images.name
+  location   = var.region
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.recognize.email}"
 }
 
 # Read catalog.json, captures/, raw/, datasets/, and models/.
@@ -367,17 +397,18 @@ resource "google_storage_bucket_iam_member" "gpu_read" {
   member = "serviceAccount:${google_service_account.gpu.email}"
 }
 
-# Write datasets/ and models/ for #16 retrains and model promotion.
+# Write datasets/ and models/ for #16 retrains and model promotion, and training/status.json (#28).
 resource "google_storage_bucket_iam_member" "gpu_write" {
   bucket = google_storage_bucket.capture.name
   role   = "roles/storage.objectAdmin"
   member = "serviceAccount:${google_service_account.gpu.email}"
 
   condition {
-    title      = "datasets-and-models"
+    title      = "datasets-models-training"
     expression = <<-EOT
       resource.name.startsWith("projects/_/buckets/${var.bucket_name}/objects/datasets/") ||
-      resource.name.startsWith("projects/_/buckets/${var.bucket_name}/objects/models/")
+      resource.name.startsWith("projects/_/buckets/${var.bucket_name}/objects/models/") ||
+      resource.name.startsWith("projects/_/buckets/${var.bucket_name}/objects/training/")
     EOT
   }
 }
@@ -389,6 +420,7 @@ resource "google_artifact_registry_repository_iam_member" "gpu_pull" {
   member     = "serviceAccount:${google_service_account.gpu.email}"
 }
 
+# The kiosk's URL (VITE_API_URL). Now on the recognition VM; the name stays so the address does too.
 resource "google_compute_address" "gpu" {
   name         = "avc-gpu-ip"
   region       = local.gpu_region
@@ -397,6 +429,7 @@ resource "google_compute_address" "gpu" {
   depends_on = [google_project_service.services]
 }
 
+# Both VMs carry the avc-gpu tag: :8000 and SSH only from allowed_cidrs.
 resource "google_compute_firewall" "gpu_allow" {
   name      = "avc-gpu-allow"
   network   = "default"
@@ -439,16 +472,23 @@ resource "google_compute_instance" "gpu" {
   zone                      = var.gpu_zone
   tags                      = ["avc-gpu"]
   allow_stopping_for_update = true
+  desired_status            = "TERMINATED" # created stopped: a boot is a retrain, started by POST /retrain
 
   guest_accelerator {
     type  = "nvidia-l4"
     count = 1
   }
 
-  # Live migration is unsupported with attached GPUs.
+  # Live migration is unsupported with attached GPUs. Every boot is one retrain that powers off at the
+  # end (train-startup.sh.tftpl); max_run_duration stops the VM if that never happens. A 3-seed run
+  # took 37 min on an RTX 4060, plus ~5 min boot and image pull.
   scheduling {
-    on_host_maintenance = "TERMINATE"
-    automatic_restart   = true
+    on_host_maintenance         = "TERMINATE"
+    automatic_restart           = false
+    instance_termination_action = "STOP"
+    max_run_duration {
+      seconds = 90 * 60
+    }
   }
 
   boot_disk {
@@ -461,9 +501,7 @@ resource "google_compute_instance" "gpu" {
 
   network_interface {
     network = "default"
-    access_config {
-      nat_ip = google_compute_address.gpu.address
-    }
+    access_config {} # ephemeral: it pulls the image and reaches GCS, nothing connects to it
   }
 
   service_account {
@@ -472,7 +510,84 @@ resource "google_compute_instance" "gpu" {
   }
 
   metadata = {
-    startup-script = templatefile("${path.module}/gpu-startup.sh.tftpl", {
+    startup-script = templatefile("${path.module}/train-startup.sh.tftpl", {
+      region      = var.region
+      gpu_image   = local.gpu_image
+      bucket_name = var.bucket_name
+    })
+  }
+
+  lifecycle {
+    # Keep the resolved DLVM image on creation without recreating the VM when newer family images publish.
+    # desired_status: an apply mid-retrain must not stop the VM.
+    ignore_changes = [boot_disk[0].initialize_params[0].image, desired_status]
+  }
+
+  depends_on = [
+    google_project_service.services,
+    google_artifact_registry_repository_iam_member.gpu_pull,
+  ]
+}
+
+# The capture API's POST /retrain starts the training VM (backend/app/training.py): get + start on
+# this one instance, nothing else.
+resource "google_project_iam_custom_role" "instance_starter" {
+  role_id     = "avcInstanceStarter"
+  title       = "AVC instance starter"
+  permissions = ["compute.instances.get", "compute.instances.start"]
+}
+
+# POST /retrain waits on the start operation to report an L4 stockout at once; operations are
+# project-level, so this can't sit on the instance binding below.
+resource "google_project_iam_custom_role" "operation_reader" {
+  role_id     = "avcOperationReader"
+  title       = "AVC zone operation reader"
+  permissions = ["compute.zoneOperations.get"]
+}
+
+resource "google_project_iam_member" "api_read_operations" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.operation_reader.id
+  member  = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_compute_instance_iam_member" "api_start_training" {
+  project       = var.project_id
+  zone          = google_compute_instance.gpu.zone
+  instance_name = google_compute_instance.gpu.name
+  role          = google_project_iam_custom_role.instance_starter.id
+  member        = "serviceAccount:${google_service_account.api.email}"
+}
+
+resource "google_compute_instance" "recognize" {
+  name                      = "avc-recognize"
+  machine_type              = var.recognize_machine_type
+  zone                      = var.recognize_zone
+  tags                      = ["avc-gpu"]
+  allow_stopping_for_update = true
+
+  boot_disk {
+    initialize_params {
+      image = data.google_compute_image.debian.self_link
+      size  = 50 # the image carries CUDA torch (~10 GB unpacked)
+      type  = "pd-balanced"
+    }
+  }
+
+  network_interface {
+    network = "default"
+    access_config {
+      nat_ip = google_compute_address.gpu.address
+    }
+  }
+
+  service_account {
+    email  = google_service_account.recognize.email
+    scopes = ["cloud-platform"]
+  }
+
+  metadata = {
+    startup-script = templatefile("${path.module}/recognize-startup.sh.tftpl", {
       region       = var.region
       gpu_image    = local.gpu_image
       bucket_name  = var.bucket_name
@@ -482,23 +597,22 @@ resource "google_compute_instance" "gpu" {
   }
 
   lifecycle {
-    # Keep the resolved DLVM image on creation without recreating the VM when newer family images publish.
     ignore_changes = [boot_disk[0].initialize_params[0].image]
   }
 
   depends_on = [
     google_project_service.services,
-    google_artifact_registry_repository_iam_member.gpu_pull,
+    google_artifact_registry_repository_iam_member.recognize_pull,
   ]
 }
 
 # Scoped to this instance only so the idle-stop cron can stop itself via the Compute API.
-resource "google_compute_instance_iam_member" "gpu_self_stop" {
+resource "google_compute_instance_iam_member" "recognize_self_stop" {
   project       = var.project_id
-  zone          = google_compute_instance.gpu.zone
-  instance_name = google_compute_instance.gpu.name
+  zone          = google_compute_instance.recognize.zone
+  instance_name = google_compute_instance.recognize.name
   role          = "roles/compute.instanceAdmin.v1"
-  member        = "serviceAccount:${google_service_account.gpu.email}"
+  member        = "serviceAccount:${google_service_account.recognize.email}"
 }
 
 # Billing backstop (optional): emails the billing account admins at 50/90/100% of the monthly

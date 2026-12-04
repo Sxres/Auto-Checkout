@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Compute Engine startup script for the GPU recognition & retrain box (issue #21).
-# Runs as root on every boot (initial creation and every `infra/gpu.sh start`):
-#   1. Installs/resets the 60-minute idle-stop cron job.
-#   2. Authenticates Docker to Artifact Registry and pulls the GPU image.
-#   3. Starts the FastAPI + YOLO container with GPU access.
+# Compute Engine startup script for the CPU recognition VM (issues #21 and #28): /recognize on a
+# c3-standard-8. Retrains run on the L4 training VM (train-startup.sh.tftpl).
+# Runs as root on every boot (initial creation and every `infra/vm.sh start`):
+#   1. Installs/resets the idle-stop cron job (IDLE_MINUTES, default 15).
+#   2. Authenticates Docker to Artifact Registry and pulls the shared VM image.
+#   3. Starts the FastAPI + YOLO container (CPU).
 # Only curl + python3 are assumed on the box (no gcloud): auth uses the VM service
 # account's metadata-server token, so the billing-critical idle stop cannot fail
 # just because the CLI is missing from the image.
@@ -18,59 +19,27 @@ BUCKET_NAME="${bucket_name}"
 CORS_ORIGINS="${cors_origins}"
 IDLE_MINUTES="${idle_minutes}"
 
-# --- 1. Idle-stop cron: stop this VM after IDLE_MINUTES consecutive minutes below 5% CPU ---
+# --- 1. Idle-stop cron: stop this VM after IDLE_MINUTES with no product detected ---
+# The container touches last-detection on every /recognize that finds a product (AVC_ACTIVITY_FILE).
+# CPU load can't be the signal: an open kiosk tab keeps inference busy on empty frames.
+# /run is tmpfs, so each boot starts a fresh window.
 rm -rf /run/avc-idle
 mkdir -p /run/avc-idle
+touch /run/avc-idle/last-detection
 
 cat <<'IDLE_EOF' > /usr/local/bin/avc-idle-stop.sh
 #!/usr/bin/env bash
 set -euo pipefail
 
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-STATE_DIR="/run/avc-idle"
-STAT_FILE="$STATE_DIR/prev_stat"
-COUNT_FILE="$STATE_DIR/idle_minutes"
-IDLE_LIMIT="$${1:-60}"
-THRESHOLD=5
+ACTIVITY="/run/avc-idle/last-detection"
+IDLE_LIMIT="$${1:-15}"
 
-mkdir -p "$STATE_DIR"
-
-# Read aggregate CPU counters from /proc/stat: user nice system idle iowait irq softirq steal
-read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
-idle_now=$((idle + iowait))
-total_now=$((user + nice + system + idle + iowait + irq + softirq + steal))
-
-if [[ ! -f "$STAT_FILE" ]]; then
-  printf '%s %s\n' "$idle_now" "$total_now" > "$STAT_FILE"
-  echo 0 > "$COUNT_FILE"
+if [[ ! -f "$ACTIVITY" ]]; then
+  touch "$ACTIVITY"
   exit 0
 fi
-
-read -r prev_idle prev_total < "$STAT_FILE"
-printf '%s %s\n' "$idle_now" "$total_now" > "$STAT_FILE"
-
-d_idle=$((idle_now - prev_idle))
-d_total=$((total_now - prev_total))
-if (( d_total > 0 )); then
-  cpu_pct=$(( (d_total - d_idle) * 100 / d_total ))
-else
-  cpu_pct=0
-fi
-
-# Also check GPU utilization so GPU-heavy work is never interrupted if CPU briefly dips.
-gpu_pct=0
-if command -v nvidia-smi >/dev/null 2>&1; then
-  raw_gpu=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 | tr -dc '0-9' || true)
-  gpu_pct="$${raw_gpu:-0}"
-fi
-
-count=$(cat "$COUNT_FILE" 2>/dev/null || echo 0)
-if (( cpu_pct < THRESHOLD && gpu_pct < THRESHOLD )); then
-  count=$((count + 1))
-else
-  count=0
-fi
-echo "$count" > "$COUNT_FILE"
+count=$(( ($(date +%s) - $(stat -c %Y "$ACTIVITY")) / 60 ))
 
 # Stop via the Compute REST API with the VM service account's metadata token (no gcloud).
 # The instance-level compute.instanceAdmin.v1 role authorizes stopping itself.
@@ -88,11 +57,11 @@ stop_self() {
 }
 
 if (( count >= IDLE_LIMIT )); then
-  logger -t avc-idle-stop "Stopping after $count idle minutes (cpu=$cpu_pct%, gpu=$gpu_pct%)."
+  logger -t avc-idle-stop "Stopping: no product detected for $count minutes."
   if stop_self; then
     logger -t avc-idle-stop "Stop request accepted."
   else
-    logger -t avc-idle-stop "ERROR: self-stop failed; the VM keeps running and billing. Stop it manually with infra/gpu.sh stop."
+    logger -t avc-idle-stop "ERROR: self-stop failed; the VM keeps running and billing. Stop it manually with infra/vm.sh stop."
   fi
 fi
 IDLE_EOF
@@ -116,7 +85,7 @@ if ! command -v docker >/dev/null 2>&1; then
   echo "avc-gpu startup: installing docker.io..."
   export DEBIAN_FRONTEND=noninteractive
   apt-get -o DPkg::Lock::Timeout=120 update -qq
-  apt-get -o DPkg::Lock::Timeout=120 install -y -qq docker.io
+  apt-get -o DPkg::Lock::Timeout=120 install -y -qq docker.io cron
   if command -v nvidia-ctk >/dev/null 2>&1; then
     nvidia-ctk runtime configure --runtime=docker
   fi
@@ -132,7 +101,7 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 
-# --- 3. Pull and launch the GPU recognition container ---
+# --- 3. Pull and launch the recognition container (the GPU image; its CUDA torch runs on CPU) ---
 echo "avc-gpu startup: authenticating and pulling $GPU_IMAGE..."
 # Docker auth to Artifact Registry via the metadata token (no gcloud on the box).
 TOKEN=$(curl -fsS -H "Metadata-Flavor: Google" \
@@ -141,7 +110,7 @@ TOKEN=$(curl -fsS -H "Metadata-Flavor: Google" \
 echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://$REGION-docker.pkg.dev"
 
 if ! docker pull "$GPU_IMAGE"; then
-  echo "avc-gpu startup: could not pull $GPU_IMAGE yet (push it with infra/gpu.sh push)." >&2
+  echo "avc-gpu startup: could not pull $GPU_IMAGE yet (push it with infra/vm.sh push)." >&2
   if ! docker image inspect "$GPU_IMAGE" >/dev/null 2>&1; then
     exit 0
   fi
@@ -151,17 +120,15 @@ fi
 mkdir -p /var/cache/avc-models
 docker rm -f avc-gpu 2>/dev/null || true
 
-# --shm-size: PyTorch DataLoader workers pass batches through /dev/shm; Docker's 64 MB default
-# crashes retrain runs ("bus error" / "DataLoader worker killed") once workers > 0.
 docker run -d \
   --name avc-gpu \
-  --gpus all \
   --restart unless-stopped \
-  --shm-size=4g \
   -p 8000:8000 \
   -e AVC_STORE="gs://$BUCKET_NAME" \
   -e AVC_MODEL_PATH="gs://$BUCKET_NAME/models/latest.json" \
   -e AVC_CORS_ORIGINS="$CORS_ORIGINS" \
   -e AVC_CONF_THRESHOLD="0.35" \
+  -e AVC_ACTIVITY_FILE=/run/avc-idle/last-detection \
   -v /var/cache/avc-models:/tmp/avc-models \
+  -v /run/avc-idle:/run/avc-idle \
   "$GPU_IMAGE"

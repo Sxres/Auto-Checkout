@@ -28,7 +28,7 @@ REPO = Path(__file__).resolve().parents[2]
 CFG = REPO / "ml" / "configs" / "train.yaml"
 BASE = "yolo11s.pt"  # baked into the GPU image at /app (infra/gpu.Dockerfile); downloaded on first use elsewhere
 # Box-only overrides, kept out of train.yaml so laptop runs stay comparable with past results.
-# One CPU stays free for /recognize. Linux only: Windows spawns each worker as a process that loads all of
+# One CPU stays free for the main process (3 workers on the 4-vCPU training VM). Linux only: Windows spawns each worker as a process that loads all of
 # torch, and 8 of them exhausted the paging file on the laptop (WinError 1455), so it keeps train.yaml's 2.
 OVERRIDES = {"cache": "ram"} | ({"workers": min(8, max(2, (os.cpu_count() or 4) - 1))} if os.name == "posix" else {})
 

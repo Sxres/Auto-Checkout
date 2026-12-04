@@ -8,22 +8,32 @@ output "bucket_name" {
   value       = google_storage_bucket.capture.name
 }
 
-output "gpu_url" {
-  description = "GPU recognition API base URL — set frontend VITE_API_URL to this."
+output "recognize_url" {
+  description = "Recognition API base URL — set frontend VITE_API_URL to this."
   value       = "http://${google_compute_address.gpu.address}:8000"
 }
 
-output "gpu_ip" {
-  description = "Regional static external IP of the GPU box."
+output "recognize_ip" {
+  description = "Regional static external IP of the recognition VM."
   value       = google_compute_address.gpu.address
 }
 
-output "gpu_instance_id" {
-  description = "Compute Engine instance name of the GPU box."
+output "recognize_instance" {
+  description = "Compute Engine instance name of the recognition VM."
+  value       = google_compute_instance.recognize.name
+}
+
+output "recognize_zone" {
+  description = "Compute Engine zone of the recognition VM."
+  value       = google_compute_instance.recognize.zone
+}
+
+output "train_instance" {
+  description = "Compute Engine instance name of the L4 training VM (started by POST /retrain)."
   value       = google_compute_instance.gpu.name
 }
 
-output "gpu_zone" {
-  description = "Compute Engine zone of the GPU box."
+output "train_zone" {
+  description = "Compute Engine zone of the L4 training VM."
   value       = google_compute_instance.gpu.zone
 }

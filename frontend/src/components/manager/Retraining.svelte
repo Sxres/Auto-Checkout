@@ -61,9 +61,9 @@
           </span>
           <span class="dataset-value" title={result?.reasons.join('; ') || run?.log?.at(-1) || ''}>
             {#if running}
-              {run.epoch ? `Epoch ${run.epoch} of up to ${run.epochs}` : 'Preparing the dataset…'}
+              {run.epoch ? `Epoch ${run.epoch} of up to ${run.epochs}` : run.version ? 'Preparing the dataset…' : 'Starting the training machine…'}
             {:else if run?.state === 'failed'}
-              {run.log.at(-1) ?? 'See the box logs.'}
+              {run.log.at(-1) ?? 'See the training VM’s serial console.'}
             {:else if result?.status === 'Refused'}
               {result.v} · {result.rate} recognition · {result.reasons.join('; ')}
             {:else if result}
