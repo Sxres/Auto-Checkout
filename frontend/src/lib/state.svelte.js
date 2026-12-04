@@ -32,7 +32,7 @@ export const app = $state({
   review: [],
   correctedToday: 0,
   versions: [],
-  training: null, // { progress: 0..1 } while a run is in flight
+  training: null, // GET /retrain: { state, seed, epoch, epochs, version, log }; null when the box is unreachable
   dataset: { scans: 0 },
   catalogImagesRequest: 0,
 
@@ -110,36 +110,33 @@ export function dismissToast() {
   app.toast = null
 }
 
+// Retraining (#16): the GPU box runs ml/scripts/retrain.py; its gate publishes, so there is no manual step.
 let trainTimer
-export function startTraining() {
-  if (app.training) return
-  app.training = { progress: 0 }
-  clearInterval(trainTimer)
-  trainTimer = setInterval(() => {
-    app.training.progress = Math.min(1, app.training.progress + 0.04)
-    if (app.training.progress >= 1) {
-      clearInterval(trainTimer)
-      const minor = app.versions.length
-        ? Math.max(...app.versions.map((v) => parseInt(v.v.split('.')[1], 10))) + 1
-        : 0
-      const images = app.dataset.scans + app.products.reduce((n, p) => n + p.photos, 0)
-      app.training = {
-        progress: 1,
-        v: `v1.${minor}`,
-        images: images.toLocaleString('en-US'),
-        rate: '—',
-      }
-    }
-  }, 160)
+export async function refreshTraining() {
+  clearTimeout(trainTimer)
+  try {
+    app.training = await api.fetchRetrain()
+  } catch {
+    app.training = null // box stopped or unreachable: nothing to show
+    return
+  }
+  if (app.training.state === 'running') {
+    trainTimer = setTimeout(refreshTraining, 3000)
+    return
+  }
+  if (app.training.state === 'idle') return
+  app.versions = await api.fetchVersions()
 }
 
-export function publishVersion() {
-  const t = app.training
-  if (!t || t.progress < 1) return
-  for (const v of app.versions) if (v.status === 'Live') v.status = 'Archived'
-  app.versions.unshift({ v: t.v, created: 'Just now', images: t.images, rate: t.rate, status: 'Live' })
-  app.training = null
-  toast(`Published ${t.v} to ${app.kioskName}.`)
+export async function startTraining() {
+  if (app.training?.state === 'running') return
+  try {
+    app.training = await api.startRetrain()
+  } catch (error) {
+    toast(error.message)
+    return
+  }
+  trainTimer = setTimeout(refreshTraining, 3000)
 }
 
 export const cartCount = () => app.cart.reduce((n, i) => n + i.qty, 0)
@@ -162,12 +159,13 @@ const SCAN_ERRORS = {
   image_too_large: 'The camera frame was too large. Please try scanning again.',
 }
 
-// Mirrors ml/scripts/evaluate.py swipe scoring: each frame's top box adds its confidence
-// to its class, and the highest total wins. Higher VOTE_TO_ADD demands more sustained,
-// confident agreement before charging, so a fleeting false positive doesn't ring up.
-const VOTE_TO_ADD = 2.5
+// Each frame's top box adds its confidence to its product, and the first to reach VOTE_TO_ADD
+// is charged. Higher VOTE_TO_ADD demands more sustained, confident agreement before charging,
+// so a fleeting false positive doesn't ring up.
+// The retrain gate (ml/scripts/gate.py) charges swipe clips the same way: change both together.
+const VOTE_TO_ADD = 2.0 // 2.5 left 7 of 25 swipe clips unrung at 11 fps; below 2.0 rescans turn into wrong charges (ml/README.md)
 // Time-based, not frame-count-based, so re-arming does not speed up with the poll rate
-// and a brief detection dropout cannot charge the same item twice.
+// and a brief detection dropout cannot charge the same item twice. Also used by ml/scripts/gate.py.
 const REARM_EMPTY_MS = 450
 
 let votes = new Map()

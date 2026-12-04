@@ -20,6 +20,7 @@ from .inference import (
 )
 from .products import router as products_router
 from .schemas import Detection, ImageSize, Item, RecognizeResponse
+from .training import router as training_router
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 logger = logging.getLogger(__name__)
@@ -47,6 +48,7 @@ app.add_middleware(
 
 app.include_router(captures_router)
 app.include_router(products_router)
+app.include_router(training_router)
 
 
 @app.get("/health")

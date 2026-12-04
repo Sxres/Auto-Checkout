@@ -435,7 +435,7 @@ resource "google_compute_firewall" "gpu_deny_other" {
 
 resource "google_compute_instance" "gpu" {
   name                      = "avc-gpu"
-  machine_type              = "g2-standard-4"
+  machine_type              = var.gpu_machine_type
   zone                      = var.gpu_zone
   tags                      = ["avc-gpu"]
   allow_stopping_for_update = true

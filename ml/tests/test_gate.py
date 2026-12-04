@@ -1,4 +1,4 @@
-"""Unit tests for the retrain accuracy gate (ml/scripts/gate.py) and parallel dataset materialize.
+"""Unit tests for the retrain swipe gate (ml/scripts/gate.py, #16) and parallel dataset materialize.
 
 Uses synthetic OpenCV videos and stubbed YOLO models so CI can run these without the ml group or a GPU.
 """
@@ -70,45 +70,71 @@ def test_dataset_classes_parses_mapping_and_list_yaml(tmp_path):
         gate.dataset_classes(tmp_path)
 
 
-def test_decide_enforces_all_four_gate_rules():
-    def summary(per_sku):
-        clips = sum(v["clips"] for v in per_sku.values())
-        right = sum(v["right"] for v in per_sku.values())
-        return {
-            "clips": clips,
-            "right": right,
-            "accuracy": right / clips if clips else 0.0,
-            "per_sku": per_sku,
-        }
+def summary(per_sku):
+    """Gate totals from {sku: (right, wrong, rescan)}."""
+    totals = {k: sum(v[i] for v in per_sku.values()) for i, k in enumerate(gate.OUTCOMES)}
+    clips = sum(totals.values())
+    return totals | {
+        "clips": clips,
+        "accuracy": totals["right"] / clips if clips else 0.0,
+        "per_sku": {s: {"clips": sum(v), "right": v[0], "wrong": v[1], "rescan": v[2]} for s, v in per_sku.items()},
+    }
 
-    # 1. No swipe clips
-    ok, reasons = gate.decide(summary({}), None, min_accuracy=0.75, tolerance=1)
+
+FIVE = ["COKE-330", "HEINZ-570", "BJ-473", "NUT-750", "PRD-004"]
+
+
+def test_decide_promotes_at_the_thresholds_and_not_worse_than_latest():
+    # 23/25 right (92%), 2 wrong (8%), latest had 22 right
+    cand = summary({s: (5, 0, 0) for s in FIVE[:3]} | {"NUT-750": (4, 1, 0), "PRD-004": (4, 1, 0)})
+    base = summary({s: (5, 0, 0) for s in FIVE[:4]} | {"PRD-004": (2, 0, 3)})
+    ok, reasons = gate.decide(cand, base)
+    assert ok, reasons
+
+
+def test_decide_refuses_on_accuracy_and_wrong_charges():
+    cand = summary({s: (4, 0, 1) for s in FIVE[:4]} | {"PRD-004": (2, 3, 0)})  # 18 right, 3 wrong
+    ok, reasons = gate.decide(cand, None)
     assert not ok
-    assert any("no swipe clips" in r for r in reasons)
+    assert any("below the 75% floor" in r for r in reasons)
+    assert any("3/25 swipe clips charged the wrong product" in r for r in reasons)
 
-    # 2. Below accuracy floor
-    cand = summary({"COKE-330": {"clips": 2, "right": 1}, "HEINZ-570": {"clips": 2, "right": 1}})
-    ok, reasons = gate.decide(cand, None, min_accuracy=0.75, tolerance=1)
+
+def test_decide_refuses_when_worse_than_latest():
+    cand = summary({s: (5, 0, 0) for s in FIVE[:4]} | {"PRD-004": (4, 1, 0)})  # 24 right, 1 wrong
+    base = summary({s: (5, 0, 0) for s in FIVE[:4]} | {"PRD-004": (4, 0, 1)})  # 24 right, 0 wrong
+    ok, reasons = gate.decide(cand, base)
     assert not ok
-    assert any("below" in r for r in reasons)
+    assert any("worse than the current model" in r for r in reasons)
 
-    # 3. High overall accuracy, but one SKU gets 0 right (missed new product)
-    cand = summary({"COKE-330": {"clips": 5, "right": 5}, "NEW-001": {"clips": 1, "right": 0}})
-    ok, reasons = gate.decide(cand, None, min_accuracy=0.75, tolerance=1)
-    assert not ok
-    assert any("NEW-001" in r for r in reasons)
 
-    # 4. Regresses vs baseline by more than tolerance
-    cand = summary({"COKE-330": {"clips": 4, "right": 3}, "HEINZ-570": {"clips": 4, "right": 3}})
-    base = summary({"COKE-330": {"clips": 4, "right": 4}, "HEINZ-570": {"clips": 4, "right": 4}})
-    ok, reasons = gate.decide(cand, base, min_accuracy=0.75, tolerance=1)
-    assert not ok
-    assert any("regresses" in r for r in reasons)
+def test_decide_first_model_and_edge_rules():
+    ok, reasons = gate.decide(summary({s: (5, 0, 0) for s in FIVE}), None)
+    assert ok and "no published model to compare against" in reasons
+    assert gate.decide(summary({}), None)[0] is False
+    # 15/20 is exactly the floor; one product with nothing right still fails
+    assert gate.decide(summary({"A": (15, 2, 3)}), None)[0] is True
+    assert gate.decide(summary({"A": (14, 2, 4)}), None)[0] is False
+    ok, reasons = gate.decide(summary({"A": (15, 0, 0), "NEW-001": (0, 0, 1)}), None)
+    assert not ok and any("NEW-001" in r for r in reasons)
 
-    # Passes within tolerance (7 vs 8 with tolerance 1)
-    cand_ok = summary({"COKE-330": {"clips": 4, "right": 4}, "HEINZ-570": {"clips": 4, "right": 3}})
-    ok, _ = gate.decide(cand_ok, base, min_accuracy=0.75, tolerance=1)
-    assert ok
+
+def at_kiosk_rate(*tops, step=91):
+    return [(i * step, top) for i, top in enumerate(tops)]
+
+
+def test_charge_first_sku_to_reach_the_vote():
+    # B leads early but A reaches the vote (2.0) first
+    tops = at_kiosk_rate(("B", 0.9), ("B", 0.9), ("A", 0.9), ("A", 0.9), ("A", 0.8), ("B", 0.9))
+    assert gate.charge(tops) == "A"
+    assert gate.charge(at_kiosk_rate(("A", 0.6), None, ("A", 0.6), ("A", 0.6))) is None
+
+
+def test_charge_votes_reset_after_the_frame_is_empty_long_enough():
+    # 5 empty frames 91 ms apart span 364 ms: votes kept. 6 span 455 ms: votes cleared, like REARM_EMPTY_MS.
+    hit = ("A", 0.9)
+    assert gate.charge(at_kiosk_rate(hit, hit, *[None] * 5, hit)) == "A"
+    assert gate.charge(at_kiosk_rate(hit, hit, *[None] * 6, hit)) is None
 
 
 def test_val_metrics_reads_best_epoch_from_ultralytics_csv(tmp_path):
@@ -179,6 +205,16 @@ def test_gate_and_publish_end_to_end_with_starter_baseline(tmp_path):
     assert bad_result["candidate"]["right"] == 2
     with pytest.raises(publish_model.GateRefused):
         publish_model.publish(bad_weights, str(store_dir), version="v1-bad", dataset="v1", gate=bad_result)
+    assert json.loads(store.get("models/latest.json"))["version"] == "v0"
+    # retrain.py keeps a refused model with its scores (#16), still without touching latest.json
+    kept = publish_model.publish(
+        bad_weights, str(store_dir), version="v1-bad", dataset="v1", gate=bad_result, promote=False, extra={"seeds": []}
+    )
+    assert kept is None
+    report = json.loads(store.get("models/v1-bad/report.json"))
+    assert report["gate"]["passed"] is False
+    assert report["gate"]["candidate_swipes"]["wrong"] == 2
+    assert report["seeds"] == []
     assert json.loads(store.get("models/latest.json"))["version"] == "v0"
 
     # Good candidate passes and promotes cleanly

@@ -48,10 +48,52 @@ export async function fetchReviewQueue() {
   return []
 }
 
-export async function fetchVersions() {
-  // [{ v, created, images, rate, status: 'Live' | 'Archived' }]
-  return []
+function versionRow(r) {
+  // report.json from ml/scripts/retrain.py, plus `latest` from GET /models
+  const picked = (r.seeds ?? []).find((s) => s.seed === r.picked_seed)?.swipes ?? { right: 0, wrong: 0, rescan: 0 }
+  const clips = picked.right + picked.wrong + picked.rescan
+  const t = r.version.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z')
+  return {
+    v: r.version,
+    created: new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+    images: (r.images ?? 0).toLocaleString('en-US'),
+    rate: clips ? `${Math.round((picked.right / clips) * 100)}%` : '—',
+    swipes: picked,
+    reasons: r.gate.reasons,
+    status: r.latest ? 'Live' : r.gate.passed ? 'Archived' : 'Refused',
+  }
 }
+
+export async function fetchVersions() {
+  // [{ v, created, images, rate, swipes, reasons, status: 'Live' | 'Archived' | 'Refused' }], newest first.
+  // From the capture API when set, so history shows while the GPU box is stopped; it reads only the bucket.
+  try {
+    const response = await fetch(`${CAPTURE_URL ?? API_URL}/models`)
+    if (!response.ok) return []
+    return (await response.json()).map(versionRow)
+  } catch {
+    return []
+  }
+}
+
+async function retrainRequest(method) {
+  // { state: idle | running | done | failed, seed, epoch, epochs, version, log } — on the GPU box only
+  let response
+  try {
+    response = await fetch(`${API_URL}/retrain`, { method })
+  } catch {
+    throw new RecognizeError('network', 'Could not reach the training service.')
+  }
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = payload?.detail
+    throw new RecognizeError(detail?.code ?? 'unknown', detail?.message ?? 'Training request failed.')
+  }
+  return payload
+}
+
+export const startRetrain = () => retrainRequest('POST')
+export const fetchRetrain = () => retrainRequest('GET')
 
 export async function fetchDataset() {
   // { scans } — reviewed scans available as training data

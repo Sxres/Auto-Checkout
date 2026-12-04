@@ -38,7 +38,8 @@ captures/{capture_id}/images/*.jpg     sampled frames, 1280x720 (train and val o
 captures/{capture_id}/labels/*.txt     YOLO boxes with a placeholder class 0 (train and val only)
 captures/{capture_id}/manifest.json    written last by the annotator
 datasets/{version}/manifest.json       written by the dataset build
-models/{version}/                      written by the retrain job (#16)
+models/{version}/best.pt, report.json  written by the retrain job (#16), refused models included
+models/latest.json                     {version, weights, dataset}: the model the GPU box serves (#21)
 ```
 
 `capture_id` is a uuid4 hex, `version` a UTC timestamp like `20261118T120000Z`. Frames are named by their sample number (`0000.jpg`, `0001.jpg`, ...), so a gap means that frame had no box.
@@ -271,6 +272,71 @@ uv run --group ml python ml/scripts/evaluate.py runs/detect/yolo11s/weights/best
 Baselines: COCO YOLO11 (none of our classes) and YOLOE-11 zero-shot with a text prompt per class. The table splits val+test misses into wrong class, loose box (right class, IoU < 0.5) and no box. Models trained on a pipeline dataset name their classes by SKU; the script maps them through the catalog.
 
 Each fine-tuned checkpoint is then run on every frame of the 20 short swipe clips (5 per product, 1.2–2.8 s, never trained on): per-frame results first, then a vote per clip (each frame's top box adds its confidence to its class). A clip that is a byte-for-byte copy of one in another product folder is skipped and reported.
+
+## Retrain (#16)
+
+"Start training" on the console's Retraining page calls `POST /retrain` on the GPU box, which runs
+[`scripts/retrain.py`](scripts/retrain.py) in the box's container. The same command runs locally against a local store:
+
+```bash
+uv run --group ml python ml/scripts/retrain.py gs://autocheckout-412      # on the box (POST /retrain does this)
+uv run --group ml python ml/scripts/retrain.py ml/data/bucket             # local copy of the bucket, RTX 4060
+```
+
+1. Build a dataset version from every `ready` capture and materialize it.
+2. Train seeds 0, 1 and 2 with `configs/train.yaml`, plus `cache=ram` and, on Linux, `workers` = vCPUs − 1 (at most 8),
+   which are kept out of the config so laptop runs stay comparable with earlier results. Each epoch prints a line like
+   `seed 1 epoch 12/150 val_map50 0.912 [best]`; patience 20 usually stops a seed at 50–135 epochs.
+3. Score every seed on every swipe clip the way the kiosk charges ([`scripts/gate.py`](scripts/gate.py)): 11 frames/s
+   by decoded timestamp, each frame's top box at conf ≥ 0.35 (`AVC_CONF_THRESHOLD`) adds its confidence to its SKU, and
+   the first SKU to reach 2.0 (`VOTE_TO_ADD`) is charged; votes reset after 450 ms with no box (`REARM_EMPTY_MS`). Each
+   clip is right, wrong or rescan.
+4. Keep the seed with the most clips right (then fewest wrong, then val mAP50). Val mAP50 does not predict swipes: on
+   2026-12-03 the seeds were within 0.01 of each other and got 13, 14 and 18 right. The current `latest` is scored on
+   the same clips.
+5. Promote if at least 75% of clips are right (19 of 25; see below), at most 10% are wrong, every product gets at least one clip right, and
+   it is no worse than `latest` (more right, or as many right and no more wrong).
+6. [`scripts/publish_model.py`](scripts/publish_model.py) uploads `best.pt` and `report.json` and, only if the gate
+   passed, writes `models/latest.json` last. The box serves it within about a minute.
+
+`report.json` is publish_model's report (`version`, `dataset`, `weights_sha256`, `val`, and `gate` with the reasons and
+the picked seed's swipe totals per product) plus `seeds: [{seed, epochs, val_map50, swipes}]` (each with every clip's
+outcome), `picked_seed`, `images` (labelled train + val frames) and `minutes`. `GET /models` lists every report, newest
+first, with `latest` marked. It reads only the bucket, so it also works on the capture API while the box is stopped.
+`GET /retrain` returns `{state: idle|running|done|failed, seed, epoch, epochs, version, log}`.
+
+Swipe clips come from the same session as the training takes, so these scores are optimistic.
+
+### Retrain measurements
+
+Training shares the L4 with live recognition, so record kiosk request time during a run as well as without one.
+
+| Date | Where | Data | Minutes (3 seeds) | Cost | Picked seed swipes | Kiosk request time (idle / training) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-03 | RTX 4060, local store | 5 products, 702 frames, 25 swipes | 37 (12.4 / 12.3 / 9.5 per seed, plus ~3 to score) | — | seed 0: 13 right, 1 wrong, 11 rescan (refused; the starter model gets 11 / 3 / 11). Seeds 1 and 2: 14 / 0 / 11 and 18 / 0 / 7 | — |
+| _pending_ | g2-standard-4 + L4 | 5 products, 25 swipes | | | | |
+
+The 4060 row was gated at `VOTE_TO_ADD` 2.5.
+
+### Charge threshold (`VOTE_TO_ADD`)
+
+The best seed of that run (seed 2), replayed through the kiosk rule on the 25 swipe clips at conf 0.35, as
+right / wrong / rescan:
+
+| Vote | 11 fps (kiosk today) | 15 fps | 30 fps |
+| --- | --- | --- | --- |
+| 2.5 | 18 / 0 / 7 | 19 / 0 / 6 | 22 / 1 / 2 |
+| **2.0** | **19 / 0 / 6** | 21 / 0 / 4 | 22 / 1 / 2 |
+| 1.5 | 19 / 1 / 5 | 21 / 0 / 4 | 22 / 1 / 2 |
+| 1.0 | 19 / 2 / 4 | 20 / 2 / 3 | 22 / 2 / 1 |
+| 0.5 | 21 / 3 / 1 | 22 / 1 / 2 | 22 / 3 / 0 |
+
+Below 2.0, a lower vote at 11 fps mostly turns rescans into wrong charges, so 2.0 is the lowest vote that adds no
+wrong charges. The confidence floor (0.25–0.5) moves results by about one clip; the frame rate matters more. No
+setting reaches 23/25: a few clips show the product in only 1–2 frames even at 30 fps. So the issue's 90% floor is
+out of reach on these clips, and the MVP gate uses 75% (MIN_ACCURACY in gate.py). Under these rules seed 2 of
+the 4060 run (19 / 0 / 6, every product at least one right) would have been promoted over the starter model (12 / 4 / 9
+at 2.0). Raise the floor once the kiosk sends 15 fps or the weak clips are re-recorded.
 
 ## Results
 
