@@ -1,26 +1,31 @@
 <script>
+  import { onMount } from 'svelte'
   import Icon from '../../lib/Icon.svelte'
   import PageHead from './PageHead.svelte'
-  import { app, go, startTraining, publishVersion } from '../../lib/state.svelte.js'
+  import { app, go, startTraining, refreshTraining } from '../../lib/state.svelte.js'
 
+  const SEEDS = 3 // ml/scripts/retrain.py trains seeds 0, 1, 2
   const live = $derived(app.versions.find((v) => v.status === 'Live'))
-  const training = $derived(app.training)
-  const pct = $derived(training ? Math.round(training.progress * 100) : 0)
-  const done = $derived(training?.progress >= 1)
+  const run = $derived(app.training)
+  const running = $derived(run?.state === 'running')
+  const result = $derived(run?.state === 'done' ? app.versions.find((v) => v.v === run.version) : null)
+  const progress = $derived(running && run.epochs ? (run.seed + run.epoch / run.epochs) / SEEDS : 0)
   const shown = $derived(app.versions.slice(0, 3))
-  const canTrain = $derived(app.products.length > 0 || app.dataset.scans > 0)
+  const canTrain = $derived(app.products.length > 0)
 
   const steps = [
-    { title: 'Choose your images', desc: 'Reviewed scans + product photos' },
+    { title: 'Choose your images', desc: 'Every ready product capture' },
     { title: 'Train a new version', desc: 'Your current version stays live during training.' },
-    { title: 'Review and publish', desc: 'Compare the result before switching versions.' },
+    { title: 'Test and publish', desc: 'Goes live only if it passes the swipe test.' },
   ]
 
   function stepState(i) {
     if (i === 0) return true
-    if (i === 1) return !!training
-    return done
+    if (i === 1) return running || !!result
+    return result?.status === 'Live'
   }
+
+  onMount(refreshTraining)
 </script>
 
 <div class="page">
@@ -49,28 +54,31 @@
 
         <div class="dataset">
           <span class="dataset-label">
-            {#if !training}{canTrain ? 'DATASET READY' : 'DATASET EMPTY'}{:else if !done}TRAINING… {pct}%{:else}VERSION READY{/if}
+            {#if running}TRAINING · SEED {run.seed == null ? 1 : run.seed + 1} OF {SEEDS}
+            {:else if run?.state === 'failed'}TRAINING FAILED
+            {:else if result}{result.status === 'Refused' ? 'REFUSED BY THE SWIPE TEST' : 'PUBLISHED'}
+            {:else}{canTrain ? 'DATASET READY' : 'DATASET EMPTY'}{/if}
           </span>
-          <span class="dataset-value">
-            {#if !training}
-              {app.dataset.scans} reviewed scans · {app.products.length} products
-            {:else if !done}
-              Building a new version…
+          <span class="dataset-value" title={result?.reasons.join('; ') || run?.log?.at(-1) || ''}>
+            {#if running}
+              {run.epoch ? `Epoch ${run.epoch} of up to ${run.epochs}` : 'Preparing the dataset…'}
+            {:else if run?.state === 'failed'}
+              {run.log.at(-1) ?? 'See the box logs.'}
+            {:else if result?.status === 'Refused'}
+              {result.v} · {result.rate} recognition · {result.reasons.join('; ')}
+            {:else if result}
+              {result.v} · {result.images} images · {result.rate} recognition
             {:else}
-              {training.v} · {training.images} images · {training.rate} recognition
+              {app.products.length} products
             {/if}
           </span>
-          {#if done}
-            <div class="train-progress done"></div>
-          {:else if training}
-            <div class="train-progress" style="transform: scaleX({training.progress})"></div>
+          {#if result}
+            <div class="train-progress {result.status === 'Refused' ? 'refused' : 'done'}"></div>
+          {:else if running}
+            <div class="train-progress" style="transform: scaleX({progress})"></div>
           {/if}
-          <button
-            class="btn-red train-btn"
-            disabled={(!!training && !done) || (!training && !canTrain)}
-            onclick={done ? publishVersion : startTraining}
-          >
-            {#if !training}{canTrain ? 'Start training' : 'Dataset empty'}{:else if !done}Training… {pct}%{:else}Publish {training.v}{/if}
+          <button class="btn-red train-btn" disabled={running || !canTrain} onclick={startTraining}>
+            {#if running}Training… {Math.round(progress * 100)}%{:else}{canTrain ? 'Start training' : 'Dataset empty'}{/if}
           </button>
         </div>
       </div>
@@ -90,7 +98,7 @@
               {/each}
             </div>
             {#each shown as v}
-              <div class="trow">
+              <div class="trow" title={v.reasons.join('; ')}>
                 <span class="hist-cell strong tnum">{v.v}</span>
                 <span class="hist-cell">{v.created}</span>
                 <span class="hist-cell tnum">{v.images}</span>
@@ -108,7 +116,7 @@
           <div class="empty-state history-empty">
             <span class="icon-chip"><Icon name="refresh" size={18} /></span>
             <p class="empty-title">No training runs yet.</p>
-            <p class="empty-sub">Published versions will appear here.</p>
+            <p class="empty-sub">Trained versions will appear here.</p>
           </div>
         {/if}
       </div>
@@ -127,7 +135,7 @@
         <span class="live-row-label" style="top: 164px">Last trained</span>
         <span class="live-row-value" style="top: 163px">{live?.created ?? '—'}</span>
         <div class="divider live-divider"></div>
-        <span class="live-note">{live ? 'Your kiosk is using this version.' : 'Publish a version to go live.'}</span>
+        <span class="live-note">{live ? 'Your kiosk is using this version.' : 'A version goes live when it passes the swipe test.'}</span>
       </div>
 
       <!-- Coverage tip -->
@@ -280,6 +288,10 @@
   .train-progress.done {
     transform: scaleX(1);
     background: var(--green);
+  }
+  .train-progress.refused {
+    transform: scaleX(1);
+    background: var(--amber);
   }
   .train-btn {
     position: absolute;

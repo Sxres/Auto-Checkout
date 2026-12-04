@@ -56,6 +56,7 @@ def model_path() -> Path:
 
 def conf_threshold() -> float:
     # High enough to drop spurious boxes on non-products; close-up product scans score ~0.45+.
+    # The retrain gate (ml/scripts/gate.py) reads the same variable, so it charges swipes like the kiosk.
     return float(os.environ.get("AVC_CONF_THRESHOLD", "0.35"))
 
 

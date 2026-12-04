@@ -33,7 +33,13 @@ variable "annotator_image" {
 variable "gpu_zone" {
   type        = string
   default     = "us-central1-c"
-  description = "Zone for the GPU Compute Engine VM (must offer g2-standard-4 / nvidia-l4, e.g. northamerica-northeast1-b/c or us-central1-a/b/c)."
+  description = "Zone for the GPU Compute Engine VM (must offer the gpu_machine_type / nvidia-l4, e.g. northamerica-northeast1-b/c or us-central1-a/b/c)."
+}
+
+variable "gpu_machine_type" {
+  type        = string
+  default     = "g2-standard-4"
+  description = "G2 machine for the L4 (an L4 attaches only to G2). g2-standard-8 doubles vCPUs and RAM, so retrain data loading runs faster (#16); stock permitting."
 }
 
 variable "allowed_cidrs" {

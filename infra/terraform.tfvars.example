@@ -13,6 +13,7 @@ allowed_cidrs = ["YOUR.PUBLIC.IP.HERE/32"]
 
 # Optional: override the default GPU zone (northamerica-northeast1-b/c and us-central1-a/b/c offer L4s).
 # gpu_zone = "us-central1-c"
+# gpu_machine_type = "g2-standard-8"  # 8 vCPU / 32 GB, faster retrains; fall back to g2-standard-4 if out of stock
 
 # Optional billing safety net: a monthly project budget that emails the billing admins at
 # 50/90/100% spend (and forecasted 100%). Strongly recommended with a GPU in the stack.

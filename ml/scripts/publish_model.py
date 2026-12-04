@@ -55,18 +55,21 @@ def check_gate(weights_path: Path, gate: dict | None, *, force: bool) -> dict:
         raise GateRefused(
             "Gate failed:\n" + "\n".join(f"  - {r}" for r in gate.get("reasons", []))
         )
+    return gate_record(gate)
+
+
+def gate_record(gate: dict) -> dict:
+    """The gate summary stored in report.json, passed or not."""
     baseline = gate.get("baseline")
+    swipes = ("clips", "right", "wrong", "rescan", "accuracy")
     return {
-        "passed": True,
+        "passed": bool(gate.get("passed")),
         "forced": False,
         "reasons": gate.get("reasons", []),
         "baseline": baseline.get("version") if baseline else None,
-        "candidate_swipes": {
-            k: gate["candidate"][k] for k in ("clips", "right", "accuracy", "per_sku")
-        },
-        "baseline_swipes": {k: baseline[k] for k in ("clips", "right", "accuracy")}
-        if baseline
-        else None,
+        # .get: a gate.json from before the kiosk-rule gate (#16) has no wrong/rescan counts
+        "candidate_swipes": {k: gate["candidate"].get(k) for k in (*swipes, "per_sku")},
+        "baseline_swipes": {k: baseline.get(k) for k in swipes} if baseline else None,
         "rules": gate.get("rules"),
     }
 
@@ -80,12 +83,15 @@ def publish(
     notes: str = "",
     gate: dict | None = None,
     force: bool = False,
-) -> dict:
+    promote: bool = True,
+    extra: dict | None = None,
+) -> dict | None:
+    """Upload the weights and report.json; point models/latest.json at them only if promote.
+    promote=False keeps a refused model with its gate scores (#16). extra is merged into report.json."""
     if not weights_path.is_file():
         raise FileNotFoundError(f"Weights file not found: {weights_path}")
-    gate_record = check_gate(
-        weights_path, gate, force=force
-    )  # refuse before uploading anything
+    # refuse before uploading anything
+    record = check_gate(weights_path, gate, force=force) if promote else gate_record(gate)
 
     store = Store(root)
     version = version or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -103,9 +109,12 @@ def publish(
         "published_at": now(),
         "notes": notes,
         "val": gate.get("val") if gate else None,
-        "gate": gate_record,
+        "gate": record,
+        **(extra or {}),
     }
     store.put(report_key, json.dumps(report, indent=2).encode())
+    if not promote:
+        return None
 
     latest = {
         "version": version,

@@ -49,8 +49,11 @@ Publish the starter 4-product `ml/model/best.pt` (`--force` bypasses the swipe-c
 uv run python ml/scripts/publish_model.py ml/model/best.pt gs://<bucket> --force
 ```
 
-For retrained checkpoints, run the swipe-clip accuracy gate first and pass `--gate gate.json`
-(`publish_model.py` refuses to promote weights without a passing gate matching their SHA-256):
+Retrains do this on their own: "Start training" in the console (`POST /retrain`) runs
+[`ml/scripts/retrain.py`](../../ml/scripts/retrain.py) in the box's container, which trains, gates
+and publishes (see `ml/README.md`, #16). To gate and publish a checkpoint by hand, run the swipe gate
+first and pass `--gate gate.json` (`publish_model.py` refuses to promote weights without a passing
+gate matching their SHA-256):
 
 ```bash
 python ml/scripts/gate.py gs://<bucket> /tmp/ds-<version> runs/detect/retrain/weights/best.pt
