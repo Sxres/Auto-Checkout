@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Compute Engine startup script for the GPU recognition & retrain box (issue #21).
+# Runs as root on every boot (initial creation and every `infra/gpu.sh start`):
+#   1. Installs/resets the 60-minute idle-stop cron job.
+#   2. Authenticates Docker to Artifact Registry and pulls the GPU image.
+#   3. Starts the FastAPI + YOLO container with GPU access.
+# Only curl + python3 are assumed on the box (no gcloud): auth uses the VM service
+# account's metadata-server token, so the billing-critical idle stop cannot fail
+# just because the CLI is missing from the image.
+set -euo pipefail
+
+export HOME=/root
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+REGION="${region}"
+GPU_IMAGE="${gpu_image}"
+BUCKET_NAME="${bucket_name}"
+CORS_ORIGINS="${cors_origins}"
+IDLE_MINUTES="${idle_minutes}"
+
+# --- 1. Idle-stop cron: stop this VM after IDLE_MINUTES consecutive minutes below 5% CPU ---
+rm -rf /run/avc-idle
+mkdir -p /run/avc-idle
+
+cat <<'IDLE_EOF' > /usr/local/bin/avc-idle-stop.sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+STATE_DIR="/run/avc-idle"
+STAT_FILE="$STATE_DIR/prev_stat"
+COUNT_FILE="$STATE_DIR/idle_minutes"
+IDLE_LIMIT="$${1:-60}"
+THRESHOLD=5
+
+mkdir -p "$STATE_DIR"
+
+# Read aggregate CPU counters from /proc/stat: user nice system idle iowait irq softirq steal
+read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat
+idle_now=$((idle + iowait))
+total_now=$((user + nice + system + idle + iowait + irq + softirq + steal))
+
+if [[ ! -f "$STAT_FILE" ]]; then
+  printf '%s %s\n' "$idle_now" "$total_now" > "$STAT_FILE"
+  echo 0 > "$COUNT_FILE"
+  exit 0
+fi
+
+read -r prev_idle prev_total < "$STAT_FILE"
+printf '%s %s\n' "$idle_now" "$total_now" > "$STAT_FILE"
+
+d_idle=$((idle_now - prev_idle))
+d_total=$((total_now - prev_total))
+if (( d_total > 0 )); then
+  cpu_pct=$(( (d_total - d_idle) * 100 / d_total ))
+else
+  cpu_pct=0
+fi
+
+# Also check GPU utilization so GPU-heavy work is never interrupted if CPU briefly dips.
+gpu_pct=0
+if command -v nvidia-smi >/dev/null 2>&1; then
+  raw_gpu=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -n1 | tr -dc '0-9' || true)
+  gpu_pct="$${raw_gpu:-0}"
+fi
+
+count=$(cat "$COUNT_FILE" 2>/dev/null || echo 0)
+if (( cpu_pct < THRESHOLD && gpu_pct < THRESHOLD )); then
+  count=$((count + 1))
+else
+  count=0
+fi
+echo "$count" > "$COUNT_FILE"
+
+# Stop via the Compute REST API with the VM service account's metadata token (no gcloud).
+# The instance-level compute.instanceAdmin.v1 role authorizes stopping itself.
+stop_self() {
+  local meta="http://metadata.google.internal/computeMetadata/v1"
+  local instance zone_full zone project token
+  instance=$(curl -fsS -H "Metadata-Flavor: Google" "$meta/instance/name")
+  zone_full=$(curl -fsS -H "Metadata-Flavor: Google" "$meta/instance/zone")
+  zone="$${zone_full##*/}"
+  project=$(curl -fsS -H "Metadata-Flavor: Google" "$meta/project/project-id")
+  token=$(curl -fsS -H "Metadata-Flavor: Google" "$meta/instance/service-accounts/default/token" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+  curl -fsS -X POST -H "Authorization: Bearer $token" -H "Content-Length: 0" \
+    "https://compute.googleapis.com/compute/v1/projects/$project/zones/$zone/instances/$instance/stop" >/dev/null
+}
+
+if (( count >= IDLE_LIMIT )); then
+  logger -t avc-idle-stop "Stopping after $count idle minutes (cpu=$cpu_pct%, gpu=$gpu_pct%)."
+  if stop_self; then
+    logger -t avc-idle-stop "Stop request accepted."
+  else
+    logger -t avc-idle-stop "ERROR: self-stop failed; the VM keeps running and billing. Stop it manually with infra/gpu.sh stop."
+  fi
+fi
+IDLE_EOF
+chmod 0755 /usr/local/bin/avc-idle-stop.sh
+
+cat <<CRON_EOF > /etc/cron.d/avc-idle-stop
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root /usr/local/bin/avc-idle-stop.sh $IDLE_MINUTES
+CRON_EOF
+chmod 0644 /etc/cron.d/avc-idle-stop
+
+# The idle stop is the billing safety net: make sure cron is actually running.
+if ! systemctl enable --now cron.service; then
+  echo "avc-gpu startup: WARNING cron.service not running; idle-stop is INACTIVE." >&2
+  logger -t avc-gpu-startup "WARNING: cron.service not running; idle-stop is INACTIVE."
+fi
+
+# --- 2. Install Docker on first boot if the base DLVM image omits it, and wire NVIDIA runtime ---
+if ! command -v docker >/dev/null 2>&1; then
+  echo "avc-gpu startup: installing docker.io..."
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get -o DPkg::Lock::Timeout=120 update -qq
+  apt-get -o DPkg::Lock::Timeout=120 install -y -qq docker.io
+  if command -v nvidia-ctk >/dev/null 2>&1; then
+    nvidia-ctk runtime configure --runtime=docker
+  fi
+  systemctl enable --now docker
+  systemctl restart docker
+fi
+
+# Wait briefly for Docker daemon to be ready on boot
+for _ in $(seq 1 30); do
+  if docker info >/dev/null 2>&1; then
+    break
+  fi
+  sleep 2
+done
+
+# --- 3. Pull and launch the GPU recognition container ---
+echo "avc-gpu startup: authenticating and pulling $GPU_IMAGE..."
+# Docker auth to Artifact Registry via the metadata token (no gcloud on the box).
+TOKEN=$(curl -fsS -H "Metadata-Flavor: Google" \
+  "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://$REGION-docker.pkg.dev"
+
+if ! docker pull "$GPU_IMAGE"; then
+  echo "avc-gpu startup: could not pull $GPU_IMAGE yet (push it with infra/gpu.sh push)." >&2
+  if ! docker image inspect "$GPU_IMAGE" >/dev/null 2>&1; then
+    exit 0
+  fi
+  echo "avc-gpu startup: falling back to cached local image $GPU_IMAGE." >&2
+fi
+
+mkdir -p /var/cache/avc-models
+docker rm -f avc-gpu 2>/dev/null || true
+
+# --shm-size: PyTorch DataLoader workers pass batches through /dev/shm; Docker's 64 MB default
+# crashes retrain runs ("bus error" / "DataLoader worker killed") once workers > 0.
+docker run -d \
+  --name avc-gpu \
+  --gpus all \
+  --restart unless-stopped \
+  --shm-size=4g \
+  -p 8000:8000 \
+  -e AVC_STORE="gs://$BUCKET_NAME" \
+  -e AVC_MODEL_PATH="gs://$BUCKET_NAME/models/latest.json" \
+  -e AVC_CORS_ORIGINS="$CORS_ORIGINS" \
+  -e AVC_CONF_THRESHOLD="0.35" \
+  -v /var/cache/avc-models:/tmp/avc-models \
+  "$GPU_IMAGE"

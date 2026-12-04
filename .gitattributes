@@ -1,0 +1,4 @@
+# Shell scripts and the VM startup template run under bash on Linux: never check them out with CRLF
+# (core.autocrlf=true would otherwise break `set -euo pipefail` with "pipefail\r: invalid option").
+*.sh    text eol=lf
+*.tftpl text eol=lf

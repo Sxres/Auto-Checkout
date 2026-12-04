@@ -1,7 +1,6 @@
-# Auto Vision Checkout capture stack (issue #14, migrated from AWS SAM to GCP): one GCS
-# bucket, the capture API (FastAPI on Cloud Run), and the #12 annotator (Cloud Run triggered
-# by a Pub/Sub push subscription on raw/ uploads). Recognition (#21) and retrain (#16) add
-# to this stack later.
+# Auto Vision Checkout stack (issues #14 and #21, GCP): one GCS bucket, the capture API and
+# #12 annotator on Cloud Run, and the Compute Engine L4 GPU box serving /recognize (and future
+# #16 retrains).
 
 terraform {
   required_version = ">= 1.5"
@@ -28,14 +27,14 @@ data "google_storage_project_service_account" "gcs_account" {
 }
 
 resource "google_project_service" "services" {
-  for_each = toset([
+  for_each = toset(concat([
     "run.googleapis.com",
     "storage.googleapis.com",
     "artifactregistry.googleapis.com",
     "pubsub.googleapis.com",
     "iamcredentials.googleapis.com",
     "compute.googleapis.com",
-  ])
+  ], var.billing_account_id != "" ? ["billingbudgets.googleapis.com"] : []))
   service            = each.value
   disable_on_destroy = false
 }
@@ -123,7 +122,7 @@ resource "google_storage_bucket_iam_member" "annotator_read" {
   member = "serviceAccount:${google_service_account.annotator.email}"
 
   condition {
-    title = "raw-and-captures"
+    title      = "raw-and-captures"
     expression = <<-EOT
       resource.name.startsWith("projects/_/buckets/${var.bucket_name}/objects/raw/") ||
       resource.name.startsWith("projects/_/buckets/${var.bucket_name}/objects/captures/")
@@ -337,4 +336,205 @@ resource "google_pubsub_subscription" "raw_uploads" {
     google_service_account_iam_member.pubsub_token_creator,
     google_storage_notification.raw_uploads,
   ]
+}
+
+# ==============================================================================================
+# GPU recognition & retrain box (issue #21; retrain runs in the same image in #16)
+# ==============================================================================================
+
+locals {
+  gpu_image  = var.gpu_image != "" ? var.gpu_image : "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.images.repository_id}/gpu:latest"
+  gpu_region = replace(var.gpu_zone, "/-[^-]+$/", "")
+}
+
+# Ubuntu 22.04 Deep Learning Base GPU VM image (ships NVIDIA 580 driver and nvidia-container-toolkit;
+# Docker itself is installed on first boot by gpu-startup.sh.tftpl).
+# Resolved by family so the template holds no pinned image ID; boot_disk image changes are ignored after create.
+data "google_compute_image" "dlvm" {
+  project = "deeplearning-platform-release"
+  family  = "common-cu129-ubuntu-2204-nvidia-580"
+}
+
+resource "google_service_account" "gpu" {
+  account_id   = "avc-gpu"
+  display_name = "Auto Checkout GPU recognition and retrain"
+}
+
+# Read catalog.json, captures/, raw/, datasets/, and models/.
+resource "google_storage_bucket_iam_member" "gpu_read" {
+  bucket = google_storage_bucket.capture.name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${google_service_account.gpu.email}"
+}
+
+# Write datasets/ and models/ for #16 retrains and model promotion.
+resource "google_storage_bucket_iam_member" "gpu_write" {
+  bucket = google_storage_bucket.capture.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.gpu.email}"
+
+  condition {
+    title      = "datasets-and-models"
+    expression = <<-EOT
+      resource.name.startsWith("projects/_/buckets/${var.bucket_name}/objects/datasets/") ||
+      resource.name.startsWith("projects/_/buckets/${var.bucket_name}/objects/models/")
+    EOT
+  }
+}
+
+resource "google_artifact_registry_repository_iam_member" "gpu_pull" {
+  repository = google_artifact_registry_repository.images.name
+  location   = var.region
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.gpu.email}"
+}
+
+resource "google_compute_address" "gpu" {
+  name         = "avc-gpu-ip"
+  region       = local.gpu_region
+  address_type = "EXTERNAL"
+
+  depends_on = [google_project_service.services]
+}
+
+resource "google_compute_firewall" "gpu_allow" {
+  name      = "avc-gpu-allow"
+  network   = "default"
+  direction = "INGRESS"
+  priority  = 900
+
+  allow {
+    protocol = "tcp"
+    ports    = ["22", "8000"]
+  }
+
+  source_ranges = var.allowed_cidrs
+  target_tags   = ["avc-gpu"]
+
+  depends_on = [google_project_service.services]
+}
+
+# Explicit deny at priority 950 overrides the default VPC's default-allow-ssh (priority 65534),
+# so connections to both :8000 and :22 from outside allowed_cidrs are refused.
+resource "google_compute_firewall" "gpu_deny_other" {
+  name      = "avc-gpu-deny-other"
+  network   = "default"
+  direction = "INGRESS"
+  priority  = 950
+
+  deny {
+    protocol = "tcp"
+    ports    = ["22", "8000"]
+  }
+
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = ["avc-gpu"]
+
+  depends_on = [google_project_service.services]
+}
+
+resource "google_compute_instance" "gpu" {
+  name                      = "avc-gpu"
+  machine_type              = "g2-standard-4"
+  zone                      = var.gpu_zone
+  tags                      = ["avc-gpu"]
+  allow_stopping_for_update = true
+
+  guest_accelerator {
+    type  = "nvidia-l4"
+    count = 1
+  }
+
+  # Live migration is unsupported with attached GPUs.
+  scheduling {
+    on_host_maintenance = "TERMINATE"
+    automatic_restart   = true
+  }
+
+  boot_disk {
+    initialize_params {
+      image = data.google_compute_image.dlvm.self_link
+      size  = 100
+      type  = "pd-balanced"
+    }
+  }
+
+  network_interface {
+    network = "default"
+    access_config {
+      nat_ip = google_compute_address.gpu.address
+    }
+  }
+
+  service_account {
+    email  = google_service_account.gpu.email
+    scopes = ["cloud-platform"]
+  }
+
+  metadata = {
+    startup-script = templatefile("${path.module}/gpu-startup.sh.tftpl", {
+      region       = var.region
+      gpu_image    = local.gpu_image
+      bucket_name  = var.bucket_name
+      cors_origins = join(",", var.cors_origins)
+      idle_minutes = var.gpu_idle_minutes
+    })
+  }
+
+  lifecycle {
+    # Keep the resolved DLVM image on creation without recreating the VM when newer family images publish.
+    ignore_changes = [boot_disk[0].initialize_params[0].image]
+  }
+
+  depends_on = [
+    google_project_service.services,
+    google_artifact_registry_repository_iam_member.gpu_pull,
+  ]
+}
+
+# Scoped to this instance only so the idle-stop cron can stop itself via the Compute API.
+resource "google_compute_instance_iam_member" "gpu_self_stop" {
+  project       = var.project_id
+  zone          = google_compute_instance.gpu.zone
+  instance_name = google_compute_instance.gpu.name
+  role          = "roles/compute.instanceAdmin.v1"
+  member        = "serviceAccount:${google_service_account.gpu.email}"
+}
+
+# Billing backstop (optional): emails the billing account admins at 50/90/100% of the monthly
+# budget, so a forgotten GPU box surfaces in an inbox even if the idle stop ever breaks.
+resource "google_billing_budget" "project" {
+  count = var.billing_account_id != "" ? 1 : 0
+
+  billing_account = var.billing_account_id
+  display_name    = "auto-checkout monthly"
+
+  budget_filter {
+    projects = ["projects/${data.google_project.project.number}"]
+  }
+
+  amount {
+    specified_amount {
+      currency_code = var.budget_currency
+      units         = tostring(var.monthly_budget_amount)
+    }
+  }
+
+  threshold_rules {
+    threshold_percent = 0.5
+  }
+  threshold_rules {
+    threshold_percent = 0.9
+  }
+  threshold_rules {
+    threshold_percent = 1.0
+  }
+  threshold_rules {
+    threshold_percent = 1.0
+    spend_basis       = "FORECASTED_SPEND"
+  }
+
+  # No all_updates_rule: alerts go to the default IAM recipients (billing account admins) by email.
+
+  depends_on = [google_project_service.services]
 }
