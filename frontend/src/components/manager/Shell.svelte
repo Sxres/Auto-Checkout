@@ -1,6 +1,6 @@
 <script>
   import Icon from '../../lib/Icon.svelte'
-  import { app, go, startCheckout } from '../../lib/state.svelte.js'
+  import { app, go, startCheckout, refreshMonitoring } from '../../lib/state.svelte.js'
   import Overview from './Overview.svelte'
   import ReviewQueue from './ReviewQueue.svelte'
   import Catalog from './Catalog.svelte'
@@ -26,6 +26,17 @@
   }
 
   let kioskMenu = $state(false)
+
+  // Monitoring and kiosk status reload on every tab switch and when the console comes back into view (#27).
+  $effect(() => {
+    app.page
+    refreshMonitoring()
+  })
+  $effect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && refreshMonitoring()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  })
 </script>
 
 <div class="shell">

@@ -343,6 +343,18 @@ def get_predictor() -> Predictor:
         return predictor
 
 
+def model_loaded() -> bool:
+    """Whether this process holds a loaded model, without trying to load one (for monitoring, #27)."""
+    with _state_lock:
+        predictor, reloader = _predictor, _reloader
+    if predictor is not None:
+        return True
+    if reloader is None:
+        return False
+    with reloader._lock:
+        return reloader._predictor is not None
+
+
 def get_model_version() -> str | None:
     with _state_lock:
         reloader = _reloader

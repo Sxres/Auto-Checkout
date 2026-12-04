@@ -2,11 +2,12 @@ import contextlib
 import io
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
@@ -17,11 +18,15 @@ from .inference import (
     ModelUnavailable,
     Predictor,
     get_predictor,
+    model_loaded,
     start_model_watcher,
     stop_model_watcher,
 )
+from .monitoring import router as monitoring_router
 from .products import router as products_router
 from .schemas import Detection, ImageSize, Item, RecognizeResponse
+from .storage import get_store
+from .telemetry import SNAPSHOT_KEY, SnapshotPublisher, publish_enabled, telemetry
 from .training import router as training_router
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -31,9 +36,16 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await run_in_threadpool(start_model_watcher)
+    publisher = None
+    if publish_enabled():  # the recognition VM shares its telemetry with the always-on API (#27)
+        store = get_store()
+        publisher = SnapshotPublisher(lambda data: store.put(SNAPSHOT_KEY, data), model_loaded)
+        publisher.start()
     try:
         yield
     finally:
+        if publisher is not None:
+            publisher.stop()
         stop_model_watcher()
 
 
@@ -48,7 +60,26 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Probes and the metrics read itself would only dilute the numbers they report.
+UNTRACKED_PATHS = {"/health", "/metrics/summary"}
+
+
+@app.middleware("http")
+async def track_requests(request: Request, call_next):
+    if request.method == "OPTIONS" or request.url.path in UNTRACKED_PATHS:
+        return await call_next(request)
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        telemetry.record_request((time.perf_counter() - started) * 1000, error=True)
+        raise
+    telemetry.record_request((time.perf_counter() - started) * 1000, error=response.status_code >= 500)
+    return response
+
+
 app.include_router(captures_router)
+app.include_router(monitoring_router)
 app.include_router(products_router)
 app.include_router(training_router)
 
@@ -102,8 +133,12 @@ async def recognize(
     image = image.convert("RGB")
     width, height = image.size
 
+    started = time.perf_counter()
+    raw_detections = await run_in_threadpool(predictor.predict, image)
+    telemetry.record_inference((time.perf_counter() - started) * 1000)
+
     detections: list[Detection] = []
-    for raw in await run_in_threadpool(predictor.predict, image):
+    for raw in raw_detections:
         product = product_for(raw.class_id)
         if product is None:
             continue
@@ -121,6 +156,7 @@ async def recognize(
             )
         )
     detections.sort(key=lambda d: d.confidence, reverse=True)
+    telemetry.record_scan(detections[0].confidence if detections else None)
     if detections:
         mark_activity()
 
