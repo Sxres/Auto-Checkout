@@ -1,7 +1,14 @@
 <script>
+  import { onMount } from 'svelte'
   import Icon from '../../lib/Icon.svelte'
   import PageHead from './PageHead.svelte'
-  import { app, toast } from '../../lib/state.svelte.js'
+  import { app, refreshMonitoring, resolveAlert } from '../../lib/state.svelte.js'
+
+  const REFRESH_MS = 30_000
+  onMount(() => {
+    const timer = setInterval(refreshMonitoring, REFRESH_MS)
+    return () => clearInterval(timer)
+  })
 
   const mon = $derived(app.monitoring)
   const activeCount = $derived(app.alerts.filter((a) => a.status === 'Active').length)
@@ -9,22 +16,38 @@
   const ms = (n) => (n != null ? `${n} ms` : '—')
   const pct = (n) => (n != null ? `${n}%` : '—')
 
+  const kioskBadge = $derived.by(() => {
+    const k = mon?.kiosk
+    if (k?.online == null || (!k.online && k.lastSeen == null)) return ['No data', 'gray']
+    if (!k.online) return ['Offline', 'gray']
+    return k.cameraConnected ? ['Online', 'green'] : ['Camera off', 'amber']
+  })
+  const apiBadge = $derived(
+    mon == null ? ['No data', 'gray'] : mon.api.healthy ? ['Healthy', 'green'] : ['Unreachable', 'amber'],
+  )
+  const MODEL_BADGES = {
+    ready: ['Ready', 'green'],
+    attention: ['Needs attention', 'amber'],
+    offline: ['Offline', 'amber'],
+  }
+  const modelBadge = $derived(MODEL_BADGES[mon?.model.status] ?? ['No data', 'gray'])
+
   const cards = $derived([
     {
       title: 'Kiosk & camera',
-      sub: app.kioskName,
-      badge: mon?.kiosk.cameraConnected == null ? 'No data' : mon.kiosk.cameraConnected ? 'Online' : 'Offline',
-      tone: mon?.kiosk.cameraConnected == null ? 'gray' : mon.kiosk.cameraConnected ? 'green' : 'gray',
+      sub: mon?.kiosk.name ?? app.kioskName,
+      badge: kioskBadge[0],
+      tone: kioskBadge[1],
       rows: [
-        ['Camera connection', mon?.kiosk.cameraConnected == null ? '—' : mon.kiosk.cameraConnected ? 'Connected' : 'Not connected'],
+        ['Camera connection', mon?.kiosk.online ? (mon.kiosk.cameraConnected ? 'Connected' : 'Not connected') : '—'],
         ['Checkout failures (24h)', mon?.kiosk.failures24h ?? '—'],
       ],
     },
     {
       title: 'Application API',
-      sub: 'Last 15 minutes',
-      badge: mon?.api.healthy == null ? 'No data' : mon.api.healthy ? 'Healthy' : 'Down',
-      tone: mon?.api.healthy == null ? 'gray' : mon.api.healthy ? 'green' : 'amber',
+      sub: mon?.api.healthy === false ? 'Not responding' : 'Last 15 minutes',
+      badge: apiBadge[0],
+      tone: apiBadge[1],
       rows: [
         ['Request latency (p95)', ms(mon?.api.latencyMs)],
         ['Request error rate', pct(mon?.api.errorRate)],
@@ -32,22 +55,15 @@
     },
     {
       title: 'Model inference',
-      sub: 'Last 15 minutes',
-      badge: mon?.model.ready == null ? 'No data' : mon.model.ready ? 'Ready' : 'Needs attention',
-      tone: mon?.model.ready == null ? 'gray' : mon.model.ready ? 'green' : 'amber',
+      sub: mon?.model.status === 'offline' ? 'Recognition service not reporting' : 'Last 15 minutes',
+      badge: modelBadge[0],
+      tone: modelBadge[1],
       rows: [
         ['Inference latency (p95)', ms(mon?.model.latencyMs)],
         ['Low-confidence rate', pct(mon?.model.lowConfidenceRate)],
       ],
     },
   ])
-
-  function resolve(a) {
-    if (a.status !== 'Active') return
-    a.status = 'Resolved'
-    a.desc = 'Threshold returned to normal.'
-    toast(`Marked “${a.title}” as resolved.`)
-  }
 </script>
 
 <div class="page">
@@ -96,7 +112,7 @@
             <span class="alert-cell">{a.source}</span>
             <span class="alert-cell col-detected">{a.detected}</span>
             {#if a.status === 'Active'}
-              <button class="pill pill-amber alert-badge clickable" onclick={() => resolve(a)} title="Mark as resolved">
+              <button class="pill pill-amber alert-badge clickable" onclick={() => resolveAlert(a)} title="Mark as resolved">
                 Active
               </button>
             {:else}

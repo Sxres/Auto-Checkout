@@ -18,6 +18,12 @@ rather than failing at import time.
 | `AVC_MODEL_POLL_SECONDS` | `60` | Poll interval when `AVC_MODEL_PATH` points to `latest.json` |
 | `AVC_MODEL_CACHE_DIR` | `<tmp>/avc-models` | Local disk directory for weights downloaded from `latest.json` |
 | `AVC_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed kiosk origins |
+| `AVC_PUBLISH_METRICS` | _(unset)_ | `1` on the recognition VM: publish telemetry to `monitoring/recognizer.json` every 30 s (#27) |
+| `AVC_LOW_CONFIDENCE` | `0.6` | A product scan whose best box scores below this counts as low-confidence |
+| `AVC_ALERT_API_P95_MS` | `1000` | Alert when API p95 latency exceeds this |
+| `AVC_ALERT_ERROR_RATE_PCT` | `5` | Alert when the API 5xx rate exceeds this |
+| `AVC_ALERT_MODEL_P95_MS` | `500` | Alert when model inference p95 exceeds this |
+| `AVC_ALERT_LOW_CONFIDENCE_PCT` | `25` | Alert when the low-confidence scan rate exceeds this |
 
 The checkpoint is git-ignored (`*.pt`). For local runs, get `best.pt` from the team Google Drive
 and place it at `ml/model/best.pt`, or point `AVC_MODEL_PATH` elsewhere. Install the runtime with
@@ -95,6 +101,32 @@ details.
 | Local RTX 4060 (laptop) | ~90 ms (incl. frame + HTTP) | ~200 ms (`VOTE_TO_ADD=1.5`) | ~11 req/s | Measured in #8 (`POLL_MS=80`, 640px edge) |
 | Compute Engine L4 (`us-central1-c`) | ~240 ms (cold single-shot; ~26 ms RTT) | _not measured_ | _not measured_ | #21 box, replaced by the CPU VM in #28 |
 | Compute Engine `c3-standard-8` CPU (`us-central1-a`) | 130 ms p50, 149 ms p90 (50 sequential requests, ~50 ms RTT) | ~300–400 ms estimated (2–3 frames to reach the 1.5 vote) | ~7.5 req/s | #28, 640×360 JPEG from a laptop; a new connection per request |
+
+## Monitoring (issue #27)
+
+Every API process keeps an in-memory 15-minute rolling window (`backend/app/telemetry.py`): request
+latency and 5xx rate (middleware; `/health` and `/metrics/summary` are not counted), model inference
+time, and the low-confidence scan rate (scans with no detections are the kiosk idling and are skipped).
+`GET /metrics/summary` returns that window; `/health` is unchanged and touches nothing.
+
+The recognition VM's `:8000` is firewalled to `allowed_cidrs`, so Cloud Run cannot poll it. Instead the
+VM (`AVC_PUBLISH_METRICS=1`) writes its summary to `monitoring/recognizer.json` in the bucket every
+30 s, and the capture API reads it. A snapshot older than 90 s means the recognizer is offline.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /monitoring` | Kiosk, API, model and alerts for the console; also evaluates the alert rules |
+| `GET /kiosks` | Kiosks by last heartbeat; online = seen within 90 s |
+| `POST /kiosks/{id}/heartbeat` | `{"camera_connected": bool, "name": str}`; the kiosk sends it every 30 s and on camera changes |
+| `POST /kiosks/{id}/failures` | `{"reason": str}`; one per kiosk failure episode, counted over 24 h |
+| `POST /alerts/{id}/resolve` | Marks an alert resolved (persisted in `monitoring/alerts.json`) |
+
+Alert rules: API p95 latency, API error rate, model p95 latency, low-confidence rate (each needs 20
+samples in the window), camera disconnected while the kiosk is online, and recognizer unreachable
+while a kiosk is online (the VM idle-stops by design, so it only alerts when someone is at the kiosk).
+A breached rule opens one alert and resolves it when the rule clears. Resolving an alert by hand
+silences that rule until it clears once, so a still-breached threshold does not reopen it right away.
+Resolved alerts are kept 24 hours.
 
 ## Catalog
 

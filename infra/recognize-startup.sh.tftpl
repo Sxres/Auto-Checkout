@@ -129,6 +129,7 @@ docker run -d \
   -e AVC_CORS_ORIGINS="$CORS_ORIGINS" \
   -e AVC_CONF_THRESHOLD="0.35" \
   -e AVC_ACTIVITY_FILE=/run/avc-idle/last-detection \
+  -e AVC_PUBLISH_METRICS=1 \
   -v /var/cache/avc-models:/tmp/avc-models \
   -v /run/avc-idle:/run/avc-idle \
   "$GPU_IMAGE"

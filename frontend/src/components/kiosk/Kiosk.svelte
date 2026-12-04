@@ -14,6 +14,7 @@
     confirmCheckout,
     clearBasket,
     observe,
+    kioskHeartbeat,
   } from '../../lib/state.svelte.js'
   import { money } from '../../lib/data.js'
   import { focusDialog } from '../../lib/dialog.js'
@@ -53,6 +54,13 @@
         return
       }
       stream = camera
+      // Unplugging the camera ends its track; report it instead of showing a frozen frame.
+      camera.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (!mounted || stream !== camera) return
+        stopCamera()
+        cameraState = 'error'
+        cameraError = 'The camera was disconnected. Reconnect it and try again.'
+      })
       videoElement.srcObject = camera
       await videoElement.play()
       if (mounted) cameraState = 'live'
@@ -72,13 +80,22 @@
     }
   }
 
+  // Monitoring heartbeats (#27): every 30 s, and at once whenever the camera connects or drops.
+  const HEARTBEAT_MS = 30_000
+  const cameraConnected = $derived(cameraState === 'live')
+  $effect(() => {
+    kioskHeartbeat(cameraConnected)
+  })
+
   onMount(() => {
     mounted = true
     if (app.settings.autoStart) startCamera()
     watch()
+    const heartbeat = setInterval(() => kioskHeartbeat(cameraState === 'live'), HEARTBEAT_MS)
     return () => {
       mounted = false
       clearTimeout(pollTimer)
+      clearInterval(heartbeat)
       stopCamera()
     }
   })

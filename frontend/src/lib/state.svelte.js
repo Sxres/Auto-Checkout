@@ -11,10 +11,17 @@ function load() {
 }
 const saved = load()
 
+// Stable per-browser kiosk ID for heartbeats (#27); the display name can change, the ID does not.
+function newKioskId() {
+  const random = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(16).slice(2)
+  return `kiosk-${random.replace(/-/g, '').slice(0, 12)}`
+}
+
 export const app = $state({
   view: 'landing', // landing | manager | kiosk | complete
   page: 'overview', // overview | review | catalog | retraining | monitoring | settings
 
+  kioskId: saved.kioskId ?? newKioskId(),
   kioskName: saved.kioskName ?? 'Kiosk 01',
   pin: saved.pin ?? '', // empty = any 6-digit PIN opens the console until one is set
   settings: {
@@ -60,14 +67,13 @@ let workspaceLoaded = false
 export async function loadWorkspace() {
   if (workspaceLoaded) return
   workspaceLoaded = true
-  const [products, review, versions, dataset, overview, monitoring, kioskStatus] = await Promise.all([
+  const [products, review, versions, dataset, overview] = await Promise.all([
     api.fetchProducts(),
     api.fetchReviewQueue(),
     api.fetchVersions(),
     api.fetchDataset(),
     api.fetchOverview(),
-    api.fetchMonitoring(),
-    api.fetchKioskStatus(),
+    refreshMonitoring(),
   ])
   app.products = products
   app.review = review
@@ -81,16 +87,51 @@ export async function loadWorkspace() {
     avgCheckoutSeconds: overview.avgCheckoutSeconds,
     chart: overview.chart,
   }
-  app.monitoring = monitoring
-  app.alerts = monitoring.alerts
-  app.kioskStatus = kioskStatus
+}
+
+// Monitoring (#27): reloaded on load, on every console tab switch, and every 30 s on the Monitoring page.
+let monitoringRequest = null
+export function refreshMonitoring() {
+  monitoringRequest ??= (async () => {
+    try {
+      const [monitoring, kioskStatus] = await Promise.all([api.fetchMonitoring(), api.fetchKioskStatus()])
+      app.monitoring = monitoring
+      if (monitoring.alerts) app.alerts = monitoring.alerts // API unreachable: keep the alerts we have
+      if (monitoring.reachable) app.kioskStatus = kioskStatus
+    } finally {
+      monitoringRequest = null
+    }
+  })()
+  return monitoringRequest
+}
+
+export async function resolveAlert(alert) {
+  if (alert.status !== 'Active') return
+  try {
+    const updated = await api.resolveAlert(alert.id)
+    app.alerts = app.alerts.map((a) => (a.id === updated.id ? updated : a))
+    toast(`Marked “${updated.title}” as resolved.`)
+  } catch (error) {
+    toast(error.message)
+  }
+}
+
+export function kioskHeartbeat(cameraConnected) {
+  return api.sendHeartbeat(app.kioskId, app.kioskName, cameraConnected)
 }
 
 export function persist() {
   localStorage.setItem(
     KEY,
-    JSON.stringify({ kioskName: app.kioskName, pin: app.pin, settings: app.settings }),
+    JSON.stringify({ kioskId: app.kioskId, kioskName: app.kioskName, pin: app.pin, settings: app.settings }),
   )
+}
+if (!saved.kioskId) {
+  try {
+    persist()
+  } catch {
+    // storage unavailable: the ID lasts for this session
+  }
 }
 
 export function go(view, page) {
@@ -223,6 +264,7 @@ export async function observe(frame) {
     if (lastError !== error.code) {
       lastError = error.code
       toast(SCAN_ERRORS[error.code] ?? 'Recognition failed. Retrying…')
+      api.reportFailure(app.kioskId, error.code ?? 'unknown') // one per failure episode, not per frame
     }
   } finally {
     observing = false
