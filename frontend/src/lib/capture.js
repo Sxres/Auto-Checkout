@@ -3,13 +3,15 @@
 //
 //   GET  /products          -> catalog products
 //   POST /captures {sku,kind} -> {capture_id, upload:{url, fields, expires_in}}
-//   GET  /captures/{id}     -> {capture_id, sku, kind, status, frames}
+//   GET  /captures/{id}     -> {capture_id, sku, kind, status, frames, created_at, images}
 //   GET  /captures?sku=     -> that product's captures
+//   GET  /captures/{id}/images/{name} -> annotated frame JPEG
 //
 // kind = train|val|swipe; status = awaiting_upload|processing|ready. A failed
 // annotation stays "processing" (its error is in the logs) — there is no
 // "failed" API status. frames = {sampled, labelled}, null before ready; a swipe
-// manifest has labelled: 0.
+// manifest has labelled: 0. images = frame JPEG names, listed only once ready
+// (swipes save no frames).
 //
 // Set VITE_CAPTURE_API_URL to talk to the real #14 backend. Unset, an in-browser
 // mock simulates the whole contract so the flow is demonstrable now. The mock
@@ -42,6 +44,14 @@ const store = new Map()
 const mockFrames = (kind) =>
   kind === 'train' ? { sampled: 90, labelled: 88 } : kind === 'val' ? { sampled: 45, labelled: 44 } : { sampled: 9, labelled: 0 }
 
+const mockRefresh = (record) => {
+  if (record.status === 'processing' && record.readyAt && Date.now() >= record.readyAt) {
+    record.status = 'ready'
+    record.frames = mockFrames(record.kind)
+  }
+  return record
+}
+
 const mock = {
   async fetchCaptureProducts() {
     return app.products.map((p) => ({ sku: p.sku, name: p.name, category: p.category, price: p.price }))
@@ -52,7 +62,7 @@ const mock = {
     if (!app.products.some((p) => p.sku === sku)) throw new CaptureError('invalid_sku', `SKU "${sku}" is not in the catalog.`)
     await delay(150)
     const capture_id = crypto.randomUUID().replaceAll('-', '')
-    const record = { capture_id, sku, kind, status: 'awaiting_upload', frames: null, blob: null, readyAt: null }
+    const record = { capture_id, sku, kind, status: 'awaiting_upload', frames: null, blob: null, readyAt: null, created_at: new Date().toISOString() }
     store.set(capture_id, record)
     return {
       capture_id,
@@ -88,18 +98,24 @@ const mock = {
   async getCapture(id) {
     const record = store.get(id)
     if (!record) throw new CaptureError('not_found', 'Capture not found.')
-    if (record.status === 'processing' && record.readyAt && Date.now() >= record.readyAt) {
-      record.status = 'ready'
-      record.frames = mockFrames(record.kind)
-    }
-    const { capture_id, sku, kind, status, frames } = record
-    return { capture_id, sku, kind, status, frames }
+    mockRefresh(record)
+    const { capture_id, sku, kind, status, frames, created_at } = record
+    return { capture_id, sku, kind, status, frames, created_at, images: [] }
   },
 
   async listCaptures(sku) {
     return [...store.values()]
       .filter((r) => r.sku === sku)
-      .map(({ capture_id, sku: s, kind, status, frames }) => ({ capture_id, sku: s, kind, status, frames }))
+      .map(mockRefresh)
+      .map((r) => ({
+        capture_id: r.capture_id,
+        sku: r.sku,
+        kind: r.kind,
+        status: r.status,
+        frames: r.frames,
+        created_at: r.created_at,
+        images: [],
+      }))
   },
 }
 
@@ -186,3 +202,10 @@ export const createCapture = (...args) => impl.createCapture(...args)
 export const uploadCapture = (...args) => impl.uploadCapture(...args)
 export const getCapture = (...args) => impl.getCapture(...args)
 export const listCaptures = (...args) => impl.listCaptures(...args)
+
+// Frame image URL for the catalog viewer. The mock has no frame JPEGs.
+export function captureImageUrl(captureId, name) {
+  return CAPTURE_URL ? `${CAPTURE_URL}/captures/${captureId}/images/${encodeURIComponent(name)}` : null
+}
+
+export const framesSupported = Boolean(CAPTURE_URL)

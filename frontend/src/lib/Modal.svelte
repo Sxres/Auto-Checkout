@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte'
   import { focusDialog } from './dialog.js'
-  let { title, width = 460, children, footer, onclose } = $props()
+  let { title, width = 460, fit = false, children, footer, onclose } = $props()
 
   $effect(() => {
     const onKey = (e) => {
@@ -19,6 +19,7 @@
 >
   <div
     class="modal card"
+    class:fit
     style="width: {width}px"
     role="dialog"
     aria-modal="true"
@@ -56,6 +57,22 @@
     overflow-y: auto;
     box-shadow: 0 18px 48px rgba(23, 23, 23, 0.3);
     animation: popIn 0.2s ease both;
+  }
+  .modal.fit {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 48px);
+    overflow: hidden;
+  }
+  .fit .modal-head,
+  .fit .modal-footer {
+    flex-shrink: 0;
+  }
+  .fit .modal-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .modal-head {
     display: flex;

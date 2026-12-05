@@ -3,6 +3,7 @@
 # a GCS bucket or a local directory with the same layout, via the shared Store.
 
 import json
+import re
 import uuid
 from typing import Annotated
 
@@ -21,6 +22,8 @@ SOURCE_CONTENT_TYPE = "video/webm"
 MIN_UPLOAD_BYTES = 1024
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 UPLOAD_EXPIRES_IN = 900
+CAPTURE_ID_RE = re.compile(r"[0-9a-f]{32}")
+IMAGE_NAME_RE = re.compile(r"[0-9]{4,6}\.jpg")
 
 
 def error(status: int, code: str, message: str) -> HTTPException:
@@ -38,12 +41,18 @@ def capture_status(store: Store, capture_id: str) -> tuple[str, dict | None]:
 
 def capture_view(store: Store, capture: dict) -> dict:
     status, frames = capture_status(store, capture["capture_id"])
+    images = []
+    if status == "ready":
+        prefix = f"captures/{capture['capture_id']}/images/"
+        images = sorted(key.removeprefix(prefix) for key in store.keys(prefix))
     return {
         "capture_id": capture["capture_id"],
         "sku": capture["sku"],
         "kind": capture["kind"],
         "status": status,
         "frames": frames,
+        "created_at": capture.get("created_at"),
+        "images": images,
     }
 
 
@@ -113,3 +122,17 @@ def list_captures(sku: str, store: StoreDep) -> list[dict]:
         if capture["sku"] == sku:
             views.append(capture_view(store, capture))
     return views
+
+
+@router.get("/captures/{capture_id}/images/{name}")
+def get_image(capture_id: str, name: str, store: StoreDep) -> Response:
+    if (
+        not CAPTURE_ID_RE.fullmatch(capture_id)
+        or not IMAGE_NAME_RE.fullmatch(name)
+        or not store.exists(f"captures/{capture_id}/capture.json")
+    ):
+        raise error(404, "not_found", "Capture not found.")
+    key = f"captures/{capture_id}/images/{name}"
+    if not store.exists(key):
+        raise error(404, "not_found", "Image not found.")
+    return Response(store.get(key), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})

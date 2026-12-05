@@ -222,11 +222,16 @@ function resetSwipe() {
   lastError = null
 }
 
+const scannerBeep = new Audio('/sounds/scanner-beep.wav')
+
 function addToBasket(item) {
   const existing = app.cart.find((i) => i.key === item.key)
   if (existing) existing.qty += 1
   else app.cart.push({ ...item, qty: 1 })
   app.phase = 'items'
+  scannerBeep.currentTime = 0
+  // Rejected until the first user gesture; the kiosk start tap unlocks it.
+  scannerBeep.play().catch(() => {})
 }
 
 export async function observe(frame) {

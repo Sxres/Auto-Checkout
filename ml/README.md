@@ -62,9 +62,13 @@ GET    /products        → every product with derived status and photos (from c
 POST   /products        {name, price, category, art} → 201 product (assigns class_id and SKU PRD-{id:03d})
 PATCH  /products/{sku}  {name?, price?, category?, art?, retired?} → 200 product
 POST   /captures        {sku, kind} → 201 {capture_id, upload: {url, fields, expires_in}}   (sku must be live in the catalog)
-GET    /captures/{id}   → {capture_id, sku, kind, status, frames}
+GET    /captures/{id}   → {capture_id, sku, kind, status, frames, created_at, images}
 GET    /captures?sku=   → that product's captures
+GET    /captures/{id}/images/{name} → annotated frame JPEG (name like 0000.jpg)
 ```
+
+`images` lists the frame JPEG names, only once status is `ready` (swipes save no frames). The media GET powers
+the catalog's photo viewer.
 
 `catalog.json` at the store root is the source of truth (#20); the repo `backend/app/catalog.json` is only the
 local-dev seed. Seed it once with `uv run python ml/scripts/seed_catalog.py ROOT` (writes only if absent).

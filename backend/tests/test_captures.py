@@ -150,3 +150,63 @@ def test_local_upload_rejects_oversized(store, monkeypatch):
     response = call(store, "POST", f"/captures/{cid}/source", files={"file": ("source.webm", b"x" * 2048, "video/webm")})
     assert response.status_code == 413
     assert response.json()["detail"]["code"] == "video_too_large"
+
+
+def ready_capture(store, kind="train", images=("0000.jpg", "0002.jpg")):
+    cid = new_capture(store, kind=kind)
+    store.put(f"raw/{cid}/source.webm", b"x" * 2048)
+    for name in images:
+        store.put(f"captures/{cid}/images/{name}", b"jpegbytes-" + name.encode())
+    store.put(
+        f"captures/{cid}/manifest.json",
+        json.dumps({"frames": {"sampled": 3, "labelled": len(images)}}).encode(),
+    )
+    return cid
+
+
+def test_view_exposes_media_fields(store):
+    cid = new_capture(store)
+    body = call(store, "GET", f"/captures/{cid}").json()
+    assert body["created_at"]
+    assert body["images"] == []
+
+    store.put(f"captures/{cid}/images/0002.jpg", b"b")
+    store.put(f"captures/{cid}/images/0000.jpg", b"a")
+    store.put(f"captures/{cid}/manifest.json", json.dumps({"frames": {"sampled": 3, "labelled": 2}}).encode())
+    body = call(store, "GET", f"/captures/{cid}").json()
+    assert body["images"] == ["0000.jpg", "0002.jpg"]
+
+
+def test_list_captures_carries_media_fields(store):
+    cid = ready_capture(store)
+    body = call(store, "GET", "/captures", params={"sku": "COKE-330"}).json()
+    assert body[0]["capture_id"] == cid
+    assert body[0]["images"] == ["0000.jpg", "0002.jpg"]
+    assert body[0]["created_at"]
+
+
+def test_swipe_ready_has_no_images(store):
+    cid = ready_capture(store, kind="swipe", images=())
+    body = call(store, "GET", f"/captures/{cid}").json()
+    assert body["status"] == "ready"
+    assert body["images"] == []
+
+
+def test_image_serves_bytes(store):
+    cid = ready_capture(store)
+    response = call(store, "GET", f"/captures/{cid}/images/0002.jpg")
+    assert response.status_code == 200
+    assert response.content == b"jpegbytes-0002.jpg"
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers["cache-control"] == "private, max-age=3600"
+
+
+def test_image_404s(store):
+    cid = ready_capture(store)
+    assert call(store, "GET", f"/captures/{cid}/images/0001.jpg").status_code == 404
+    assert call(store, "GET", f"/captures/{cid}/images/0000.txt").status_code == 404
+    assert call(store, "GET", f"/captures/{cid}/images/..%2F..%2Fcapture.json").status_code == 404
+    assert call(store, "GET", f"/captures/{cid}/images/0000.jpg%2F..%2Fsecret").status_code == 404
+    unknown = uuid.uuid4().hex
+    assert call(store, "GET", f"/captures/{unknown}/images/0000.jpg").status_code == 404
+    assert call(store, "GET", "/captures/nothex/images/0000.jpg").status_code == 404

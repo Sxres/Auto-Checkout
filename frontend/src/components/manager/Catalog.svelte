@@ -4,6 +4,7 @@
   import Modal from '../../lib/Modal.svelte'
   import PageHead from './PageHead.svelte'
   import CaptureWizard from './CaptureWizard.svelte'
+  import ProductMedia from './ProductMedia.svelte'
   import { app, toast } from '../../lib/state.svelte.js'
   import { CATEGORIES } from '../../lib/data.js'
   import { addProduct as apiAddProduct, editProduct as apiEditProduct, fetchProducts } from '../../lib/api.js'
@@ -282,7 +283,19 @@
       </div>
 
       {#each visible as p}
-        <div class="trow">
+        <div
+          class="trow trow-click"
+          role="button"
+          tabindex="0"
+          aria-label="View media for {p.name}"
+          onclick={() => openImages(p.sku)}
+          onkeydown={(event) => {
+            if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+              event.preventDefault()
+              openImages(p.sku)
+            }
+          }}
+        >
           <span class="product-cell">
             <span class="thumb" style="background: {thumbBg[p.thumb]}">
               <ProductArt kind={p.art} size={22} />
@@ -293,7 +306,7 @@
           <span class="cell col-cat">{p.category}</span>
           <span class="cell col-img tnum">{p.photos} photos</span>
           <span class="pill row-badge {p.status === 'Ready' ? 'pill-green' : p.status === 'Retired' ? 'pill-gray' : 'pill-amber'}">{p.status}</span>
-          <span class="actions-cell">
+          <span class="actions-cell" onclick={(event) => event.stopPropagation()}>
             <button
               class="dots"
               onclick={() => (menuSku = menuSku === p.sku ? null : p.sku)}
@@ -397,7 +410,7 @@
 {/if}
 
 {#if imagesProduct}
-  <Modal title="Manage images" onclose={() => (imagesSku = null)}>
+  <Modal title="Manage images" width={860} fit onclose={() => (imagesSku = null)}>
     {#snippet footer()}
       <button class="btn-line modal-btn" onclick={() => (imagesSku = null)}>Done</button>
       <button class="btn-red modal-btn" disabled={imagesProduct.status === 'Retired'} onclick={() => { captureProduct = imagesProduct; imagesSku = null }}>
@@ -423,6 +436,9 @@
       </div>
       <span class="pill {imagesProduct.status === 'Ready' ? 'pill-green' : imagesProduct.status === 'Retired' ? 'pill-gray' : 'pill-amber'} img-badge">{imagesProduct.status}</span>
     </div>
+    {#key imagesSku}
+      <ProductMedia sku={imagesSku} />
+    {/key}
   </Modal>
 {/if}
 
@@ -573,6 +589,12 @@
   }
   .trow + .trow {
     border-top: 1px solid var(--border);
+  }
+  .trow-click {
+    cursor: pointer;
+  }
+  .trow-click:hover {
+    background: color-mix(in srgb, var(--chip) 45%, transparent);
   }
   .thead {
     height: 38px;
@@ -742,6 +764,7 @@
     padding: 16px;
     background: var(--bg);
     border-radius: 10px;
+    flex-shrink: 0;
   }
   .img-thumb {
     width: 48px;
