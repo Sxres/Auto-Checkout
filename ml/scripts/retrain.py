@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import gate
+import motion_blur
 from dataset import build, materialize
 from publish_model import publish
 from store import Store
@@ -37,6 +38,7 @@ def train(data: Path, seed: int, project: Path) -> tuple[Path, int, float]:
     """(best.pt, epochs run, val mAP50 of best.pt) for one seed."""
     from ultralytics import YOLO
 
+    motion_blur.install()  # swipe frames are blurred; train.yaml alone has no blur (#32)
     model = YOLO(BASE)
     in_epoch = False  # the final validation of best.pt fires on_fit_epoch_end again; skip it
 

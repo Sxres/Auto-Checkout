@@ -292,6 +292,11 @@ uv run --group ml python ml/scripts/retrain.py ml/data/bucket             # loca
 2. Train seeds 0, 1 and 2 with `configs/train.yaml`, plus `cache=ram` and, on Linux, `workers` = vCPUs − 1 (at most 8),
    which are kept out of the config so laptop runs stay comparable with earlier results. Each epoch prints a line like
    `seed 1 epoch 12/150 val_map50 0.912 [best]`; patience 20 usually stops a seed at 50–135 epochs.
+   Half the training images also get a random linear motion blur, 5–25 px at 640 ([`scripts/motion_blur.py`](scripts/motion_blur.py), #32),
+   because swipe frames are smeared by the hand and training frames are mostly sharp. Validation and the swipe clips
+   are never blurred. On dataset `20261204T222333Z` (70 clips, RTX 4060) seed 0 went from 57 right and 4 wrong without blur to
+   64 right and 3 wrong with it; blur seeds 1 and 2 got 54 and 58, so the gain varies by seed. White Monster, the
+   product most often charged as another (as Redbull), went from 2 or 3 of 5 right to 3–5 of 5. Val mAP50 stayed at about 0.80. The plain `yolo train` command above has no blur.
 3. Score every seed on every swipe clip the way the kiosk charges ([`scripts/gate.py`](scripts/gate.py)): 11 frames/s
    by decoded timestamp, each frame's top box at conf ≥ 0.35 (`AVC_CONF_THRESHOLD`) adds its confidence to its SKU, and
    the first SKU to reach 2.0 (`VOTE_TO_ADD`) is charged; votes reset after 450 ms with no box (`REARM_EMPTY_MS`). Each
