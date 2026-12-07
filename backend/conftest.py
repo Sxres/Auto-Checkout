@@ -70,9 +70,15 @@ def gcs_signing_credentials():
 @pytest.fixture(autouse=True)
 def _reset_catalog_cache():
     # /recognize caches the catalog by store root; emulator buckets are fresh per test, so
-    # clear it before and after each test to avoid serving a stale catalog.
+    # clear caches before and after each test to avoid serving stale state.
+    from app.captures import reset_capture_caches
     from app.catalog import reset_catalog
+    from app.review import reset_review_caches
 
     reset_catalog()
+    reset_capture_caches()
+    reset_review_caches()
     yield
     reset_catalog()
+    reset_capture_caches()
+    reset_review_caches()

@@ -198,7 +198,25 @@ def test_image_serves_bytes(store):
     assert response.status_code == 200
     assert response.content == b"jpegbytes-0002.jpg"
     assert response.headers["content-type"] == "image/jpeg"
-    assert response.headers["cache-control"] == "private, max-age=3600"
+    assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
+
+
+def test_image_thumbnail_resizes_jpeg(store):
+    import io
+
+    from PIL import Image
+
+    cid = new_capture(store)
+    buf = io.BytesIO()
+    Image.new("RGB", (640, 360), color=(200, 60, 40)).save(buf, format="JPEG")
+    store.put(f"captures/{cid}/images/0000.jpg", buf.getvalue())
+
+    response = call(store, "GET", f"/captures/{cid}/images/0000.jpg", params={"w": 160})
+    assert response.status_code == 200
+    thumb = Image.open(io.BytesIO(response.content))
+    assert thumb.width == 160
+    assert thumb.height == 90
+    assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
 
 
 def test_image_404s(store):

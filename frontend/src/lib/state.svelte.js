@@ -1,4 +1,5 @@
 import * as api from './api.js'
+import { DEFAULT_THEME, applyTheme, isValidTheme } from './themes.js'
 
 const KEY = 'avc-console-v1'
 
@@ -23,6 +24,7 @@ export const app = $state({
 
   kioskId: saved.kioskId ?? newKioskId(),
   kioskName: saved.kioskName ?? 'Kiosk 01',
+  theme: isValidTheme(saved.theme) ? saved.theme : DEFAULT_THEME,
   pin: saved.pin ?? '', // empty = any 6-digit PIN opens the console until one is set
   settings: {
     cameraSource: 'Camera 01: Integrated webcam',
@@ -46,9 +48,13 @@ export const app = $state({
   checkouts: [],
   metrics: {
     checkoutsToday: 0,
+    revenueToday: 0,
+    itemsToday: 0,
     recognitionRate: null,
+    recognitionSource: null,
     avgCheckoutSeconds: null,
-    chart: { labels: [], heights: [] },
+    chart: { labels: [], heights: [], revenues: [], items: [] },
+    uptime: { uptimePct: null, avgLatencyMs: null, labels: [], values: [], latencies: [], strip: [] },
   },
   monitoring: null,
   alerts: [],
@@ -67,7 +73,7 @@ let workspaceLoaded = false
 export async function loadWorkspace() {
   if (workspaceLoaded) return
   workspaceLoaded = true
-  const [products, review, versions, dataset, overview] = await Promise.all([
+  const [products, reviewData, versions, dataset, overview] = await Promise.all([
     api.fetchProducts(),
     api.fetchReviewQueue(),
     api.fetchVersions(),
@@ -76,17 +82,78 @@ export async function loadWorkspace() {
     refreshMonitoring(),
   ])
   app.products = products
-  app.review = review
+  app.review = reviewData.items
+  app.correctedToday = reviewData.correctedToday
   app.versions = versions
-  app.dataset = dataset
-  app.checkouts = overview.checkouts
-  app.correctedToday = overview.correctedToday
+  app.dataset = { scans: dataset.scans || reviewData.approvedTotal || 0, bySku: dataset.bySku ?? {} }
+  applyOverview(overview)
+}
+
+function applyOverview(overview) {
+  app.checkouts = overview.checkouts ?? []
   app.metrics = {
-    checkoutsToday: overview.checkoutsToday,
-    recognitionRate: overview.recognitionRate,
-    avgCheckoutSeconds: overview.avgCheckoutSeconds,
-    chart: overview.chart,
+    checkoutsToday: overview.checkoutsToday ?? 0,
+    revenueToday: overview.revenueToday ?? 0,
+    itemsToday: overview.itemsToday ?? 0,
+    recognitionRate: overview.recognitionRate ?? null,
+    recognitionSource: overview.recognitionSource ?? null,
+    avgCheckoutSeconds: overview.avgCheckoutSeconds ?? null,
+    chart: overview.chart ?? { labels: [], heights: [], revenues: [], items: [] },
+    uptime: overview.uptime ?? { uptimePct: null, avgLatencyMs: null, labels: [], values: [], latencies: [], strip: [] },
   }
+}
+
+let reviewRequest = null
+export function refreshReviewQueue() {
+  reviewRequest ??= (async () => {
+    try {
+      const data = await api.fetchReviewQueue()
+      app.review = data.items
+      app.correctedToday = data.correctedToday
+      app.dataset = { ...app.dataset, scans: data.approvedTotal }
+    } finally {
+      reviewRequest = null
+    }
+  })()
+  return reviewRequest
+}
+
+export async function refreshDataset() {
+  const data = await api.fetchDataset()
+  app.dataset = data
+}
+
+export async function resolveReview(item, { action = 'approve', sku = null } = {}) {
+  const res = await api.resolveReviewItem(item.id, {
+    action,
+    sku,
+    useForTraining: app.settings.useCorrections,
+  })
+  app.review = app.review.filter((r) => r.id !== item.id)
+  app.correctedToday = res.correctedToday ?? app.correctedToday
+  if (res.approvedTotal != null) {
+    app.dataset = { ...app.dataset, scans: res.approvedTotal }
+  }
+  if (action === 'dismiss') {
+    toast(`Dismissed ${item.id}.`)
+  } else if (res.trained) {
+    toast(`Saved “${res.productName ?? sku}” for the next retraining run.`)
+  } else {
+    toast(`Confirmed “${res.productName ?? sku}”.`)
+  }
+  return res
+}
+
+let overviewRequest = null
+export function refreshOverview() {
+  overviewRequest ??= (async () => {
+    try {
+      applyOverview(await api.fetchOverview())
+    } finally {
+      overviewRequest = null
+    }
+  })()
+  return overviewRequest
 }
 
 // Monitoring (#27): reloaded on load, on every console tab switch, and every 30 s on the Monitoring page.
@@ -123,9 +190,24 @@ export function kioskHeartbeat(cameraConnected) {
 export function persist() {
   localStorage.setItem(
     KEY,
-    JSON.stringify({ kioskId: app.kioskId, kioskName: app.kioskName, pin: app.pin, settings: app.settings }),
+    JSON.stringify({
+      kioskId: app.kioskId,
+      kioskName: app.kioskName,
+      theme: app.theme,
+      pin: app.pin,
+      settings: app.settings,
+    }),
   )
 }
+export function setTheme(id) {
+  app.theme = applyTheme(id)
+  try {
+    persist()
+  } catch {
+    // storage unavailable: theme applies for this session
+  }
+}
+applyTheme(app.theme)
 if (!saved.kioskId) {
   try {
     persist()
@@ -183,10 +265,24 @@ export async function startTraining() {
 export const cartCount = () => app.cart.reduce((n, i) => n + i.qty, 0)
 export const cartTotal = () => app.cart.reduce((n, i) => n + i.qty * i.price, 0)
 
+let checkoutOpenedAt = null
+let checkoutFirstScanAt = null
+let basketEdited = false
+let staffCalledDuringCheckout = false
+
+export function markStaffCalled() {
+  staffCalledDuringCheckout = true
+}
+
 export function startCheckout() {
   app.cart = []
   app.detections = []
   app.phase = 'empty'
+  checkoutOpenedAt = Date.now()
+  checkoutFirstScanAt = null
+  basketEdited = false
+  staffCalledDuringCheckout = false
+  lastScanByKey.clear()
   resetSwipe()
   go('kiosk')
 }
@@ -208,23 +304,43 @@ const VOTE_TO_ADD = 2.0 // 2.5 left 7 of 25 swipe clips unrung at 11 fps; below 
 // Time-based, not frame-count-based, so re-arming does not speed up with the poll rate
 // and a brief detection dropout cannot charge the same item twice. Also used by ml/scripts/gate.py.
 const REARM_EMPTY_MS = 450
+const LOW_CONF_THRESHOLD = 0.6 // matches AVC_LOW_CONFIDENCE in backend/app/telemetry.py
+const REVIEW_COOLDOWN_MS = 10_000
+const REMOVED_SCAN_WINDOW_MS = 120_000
 
 let votes = new Map()
 let emptySince = null
 let charged = false
 let observing = false
 let lastError = null
+let swipeFlagged = false
+let lastReviewFlagAt = 0
+const lastScanByKey = new Map()
 
 function resetSwipe() {
   votes.clear()
   emptySince = null
   charged = false
+  swipeFlagged = false
   lastError = null
+}
+
+function queueUncertainScan(frame, detection, item, reason) {
+  api.submitReviewScan(frame, {
+    suggestedSku: item?.sku ?? item?.key ?? detection?.sku ?? '',
+    suggestedName: item?.name ?? detection?.label ?? '',
+    confidence: detection?.confidence ?? 0,
+    box: detection,
+    reason,
+    kioskId: app.kioskId,
+    kioskName: app.kioskName,
+  })
 }
 
 const scannerBeep = new Audio('/sounds/scanner-beep.wav')
 
 function addToBasket(item) {
+  checkoutFirstScanAt ??= Date.now()
   const existing = app.cart.find((i) => i.key === item.key)
   if (existing) existing.qty += 1
   else app.cart.push({ ...item, qty: 1 })
@@ -249,6 +365,7 @@ export async function observe(frame) {
       if (performance.now() - emptySince >= REARM_EMPTY_MS) {
         votes.clear()
         charged = false
+        swipeFlagged = false
       }
       return
     }
@@ -256,10 +373,27 @@ export async function observe(frame) {
     emptySince = null
     if (charged) return
 
-    votes.set(top.key, (votes.get(top.key) ?? 0) + result.detections[0].confidence)
+    const topDet = result.detections[0]
+    votes.set(top.key, (votes.get(top.key) ?? 0) + topDet.confidence)
+
+    // Quietly capture one uncertain frame per swipe (throttled) for human review.
+    const nowMs = Date.now()
+    if (!swipeFlagged && nowMs - lastReviewFlagAt >= REVIEW_COOLDOWN_MS) {
+      if (votes.size >= 2) {
+        swipeFlagged = true
+        lastReviewFlagAt = nowMs
+        queueUncertainScan(frame, topDet, top, 'ambiguous')
+      } else if (topDet.confidence < LOW_CONF_THRESHOLD) {
+        swipeFlagged = true
+        lastReviewFlagAt = nowMs
+        queueUncertainScan(frame, topDet, top, 'low_confidence')
+      }
+    }
+
     const leader = [...votes.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))
     if (leader[1] >= VOTE_TO_ADD) {
       addToBasket(top)
+      lastScanByKey.set(top.key, { frame, detection: topDet, item: top, at: Date.now() })
       charged = true
       votes.clear()
     }
@@ -279,19 +413,53 @@ export async function observe(frame) {
 export function setQty(key, delta) {
   const item = app.cart.find((i) => i.key === key)
   if (!item) return
+  basketEdited = true
   item.qty += delta
   if (item.qty <= 0) removeItem(key)
 }
 
 export function removeItem(key) {
+  basketEdited = true
+  const scan = lastScanByKey.get(key)
+  if (scan) {
+    lastScanByKey.delete(key)
+    if (Date.now() - scan.at <= REMOVED_SCAN_WINDOW_MS) {
+      queueUncertainScan(scan.frame, scan.detection, scan.item, 'removed_at_kiosk')
+    }
+  }
   app.cart = app.cart.filter((i) => i.key !== key)
   if (app.cart.length === 0) app.phase = 'empty'
 }
 
 export function confirmCheckout() {
+  const items = app.cart.map((i) => ({
+    sku: i.sku ?? i.key ?? '',
+    name: i.name,
+    qty: i.qty,
+    price: i.price,
+  }))
+  const started = checkoutFirstScanAt ?? checkoutOpenedAt ?? Date.now()
+  const durationSeconds = Math.max(1, Math.round((Date.now() - started) / 1000))
+  const payload = {
+    kioskId: app.kioskId,
+    kioskName: app.kioskName,
+    items,
+    durationSeconds,
+    edited: basketEdited,
+    staffAssisted: staffCalledDuringCheckout,
+  }
   app.lastTotal = cartTotal()
   app.modal = null
+  checkoutFirstScanAt = null
+  basketEdited = false
+  staffCalledDuringCheckout = false
+  lastScanByKey.clear()
   go('complete')
+  if (items.length > 0) {
+    api.recordCheckout(payload).then((saved) => {
+      if (saved) refreshOverview()
+    })
+  }
 }
 
 export function clearBasket() {
@@ -299,5 +467,10 @@ export function clearBasket() {
   app.detections = []
   app.phase = 'empty'
   app.modal = null
+  checkoutOpenedAt = Date.now()
+  checkoutFirstScanAt = null
+  basketEdited = false
+  staffCalledDuringCheckout = false
+  lastScanByKey.clear()
   resetSwipe()
 }

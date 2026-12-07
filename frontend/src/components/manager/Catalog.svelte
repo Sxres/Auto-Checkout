@@ -2,12 +2,14 @@
   import Icon from '../../lib/Icon.svelte'
   import ProductArt from '../../lib/ProductArt.svelte'
   import Modal from '../../lib/Modal.svelte'
+  import Select from '../../lib/Select.svelte'
   import PageHead from './PageHead.svelte'
   import CaptureWizard from './CaptureWizard.svelte'
   import ProductMedia from './ProductMedia.svelte'
   import { app, toast } from '../../lib/state.svelte.js'
   import { CATEGORIES } from '../../lib/data.js'
   import { addProduct as apiAddProduct, editProduct as apiEditProduct, fetchProducts } from '../../lib/api.js'
+  import { invalidateCaptures, prefetchCatalogRows, prefetchProductMedia } from '../../lib/capture.js'
 
   const CAPTURE_URL = import.meta.env.VITE_CAPTURE_API_URL
 
@@ -24,11 +26,19 @@
   let newCategory = $state(CATEGORIES[0])
   let newPrice = $state('')
   let saving = $state(false)
+  let tbodyEl = $state()
+  let tbodyHeight = $state(0)
+
+  const categoryFilterOptions = ['All categories', ...CATEGORIES]
+  const statusFilterOptions = ['All statuses', 'Ready', 'Needs images', 'Retired']
+  const MIN_ROW_H = 52
+  const IDEAL_ROW_H = 54
 
   const thumbBg = { chip: 'var(--chip)', beige: 'var(--beige)', green: 'var(--green-bg)', amber: 'var(--amber-bg)' }
   const artFor = { Dairy: 'milk', 'Dairy alternatives': 'milk', Produce: 'apple', Drinks: 'water', Snacks: 'bar' }
 
   const liveProducts = $derived(app.products.filter((p) => p.status !== 'Retired'))
+  const liveProductOptions = $derived(liveProducts.map((p) => ({ value: p.sku, label: p.name })))
   const readyCount = $derived(liveProducts.filter((p) => p.status === 'Ready').length)
   const needCount = $derived(liveProducts.filter((p) => p.status === 'Needs images').length)
   const categoryCount = $derived(new Set(app.products.map((p) => p.category)).size)
@@ -41,8 +51,33 @@
       return matchQ && matchC && matchS
     }),
   )
-  const pages = $derived(Math.max(1, Math.ceil(filtered.length / 6)))
-  const visible = $derived(filtered.slice(page * 6, page * 6 + 6))
+  const pageSize = $derived(tbodyHeight > 0 ? Math.max(4, Math.floor(tbodyHeight / MIN_ROW_H)) : 8)
+  const rowHeight = $derived(
+    tbodyHeight > 0 ? Math.min(62, Math.max(MIN_ROW_H, Math.floor(tbodyHeight / pageSize))) : IDEAL_ROW_H,
+  )
+  const pages = $derived(Math.max(1, Math.ceil(filtered.length / pageSize)))
+  const visible = $derived(filtered.slice(page * pageSize, page * pageSize + pageSize))
+  const rangeStart = $derived(filtered.length === 0 ? 0 : page * pageSize + 1)
+  const rangeEnd = $derived(Math.min(filtered.length, (page + 1) * pageSize))
+  const pageItems = $derived.by(() => {
+    if (pages <= 7) return Array.from({ length: pages }, (_, i) => i)
+    const last = pages - 1
+    if (page <= 3) return [0, 1, 2, 3, 4, '…', last]
+    if (page >= last - 3) return [0, '…', last - 4, last - 3, last - 2, last - 1, last]
+    return [0, '…', page - 1, page, page + 1, '…', last]
+  })
+  const footerSummary = $derived.by(() => {
+    if (filtered.length === 0) return ''
+    const isFiltered = filtered.length < app.products.length
+    if (pages > 1) {
+      const range = rangeStart === rangeEnd ? `${rangeStart}` : `${rangeStart}–${rangeEnd}`
+      return isFiltered
+        ? `Showing ${range} of ${filtered.length} matching (${app.products.length} total)`
+        : `Showing ${range} of ${filtered.length} products`
+    }
+    if (isFiltered) return `Showing ${filtered.length} of ${app.products.length} products`
+    return `${filtered.length} ${filtered.length === 1 ? 'product' : 'products'}`
+  })
   const imagesProduct = $derived(app.products.find((p) => p.sku === imagesSku) ?? null)
   const editing = $derived(app.products.find((p) => p.sku === editSku) ?? null)
   const formValid = $derived(newName.trim().length > 0 && Number(newPrice) >= 0 && newPrice !== '')
@@ -74,7 +109,35 @@
   ])
 
   $effect(() => {
+    if (!tbodyEl) return
+    const measure = () => {
+      tbodyHeight = tbodyEl.clientHeight
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(tbodyEl)
+    return () => ro.disconnect()
+  })
+  $effect(() => {
+    if (!menuSku) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') menuSku = null
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  $effect(() => {
+    search
+    category
+    status
+    page = 0
+  })
+  $effect(() => {
     if (page >= pages) page = pages - 1
+  })
+  $effect(() => {
+    const skus = visible.filter((p) => p.photos > 0).map((p) => p.sku)
+    if (skus.length > 0) prefetchCatalogRows(skus)
   })
   $effect(() => {
     if (app.catalogImagesRequest > 0) {
@@ -82,6 +145,11 @@
       openImages(null)
     }
   })
+
+  function goToPage(next) {
+    page = Math.max(0, Math.min(pages - 1, next))
+    menuSku = null
+  }
 
   function clearFilters() {
     search = ''
@@ -214,6 +282,7 @@
   async function captureDone(frames) {
     if (!captureProduct) return
     const name = captureProduct.name
+    invalidateCaptures(captureProduct.sku)
     if (CAPTURE_URL) {
       await refreshProducts()
     } else {
@@ -253,20 +322,10 @@
         <span class="search-icon"><Icon name="search" size={13} /></span>
       </div>
       <div class="select-wrap cat-select">
-        <select class="field select" bind:value={category} aria-label="Filter by category">
-          <option>All categories</option>
-          {#each CATEGORIES as c}<option>{c}</option>{/each}
-        </select>
-        <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+        <Select bind:value={category} options={categoryFilterOptions} ariaLabel="Filter by category" />
       </div>
       <div class="select-wrap status-select">
-        <select class="field select" bind:value={status} aria-label="Filter by status">
-          <option>All statuses</option>
-          <option>Ready</option>
-          <option>Needs images</option>
-          <option>Retired</option>
-        </select>
-        <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+        <Select bind:value={status} options={statusFilterOptions} ariaLabel="Filter by status" />
       </div>
       <button class="btn-line manage-btn" onclick={() => openImages(null)}>Manage images</button>
     </div>
@@ -282,88 +341,141 @@
         <span class="th"></span>
       </div>
 
-      {#each visible as p}
-        <div
-          class="trow trow-click"
-          role="button"
-          tabindex="0"
-          aria-label="View media for {p.name}"
-          onclick={() => openImages(p.sku)}
-          onkeydown={(event) => {
-            if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-              event.preventDefault()
-              openImages(p.sku)
-            }
-          }}
-        >
-          <span class="product-cell">
-            <span class="thumb" style="background: {thumbBg[p.thumb]}">
-              <ProductArt kind={p.art} size={22} />
-            </span>
-            <span class="name">{p.name}</span>
-          </span>
-          <span class="cell tnum">{p.sku}</span>
-          <span class="cell col-cat">{p.category}</span>
-          <span class="cell col-img tnum">{p.photos} photos</span>
-          <span class="pill row-badge {p.status === 'Ready' ? 'pill-green' : p.status === 'Retired' ? 'pill-gray' : 'pill-amber'}">{p.status}</span>
-          <span class="actions-cell" onclick={(event) => event.stopPropagation()}>
-            <button
-              class="dots"
-              onclick={() => (menuSku = menuSku === p.sku ? null : p.sku)}
-              aria-label="More actions for {p.name}"
+      <div class="tbody" bind:this={tbodyEl} style="--row-h: {rowHeight}px">
+        {#if app.products.length === 0}
+          <div class="empty-state table-empty">
+            <span class="icon-chip"><Icon name="box" size={18} /></span>
+            <p class="empty-title">No products yet.</p>
+            <p class="empty-sub">Add your first product so the kiosk can start recognizing items.</p>
+            <button class="btn-red empty-btn" onclick={openAdd}>Add product</button>
+          </div>
+        {:else if filtered.length === 0}
+          <div class="empty-state table-empty">
+            <span class="icon-chip"><Icon name="search" size={18} /></span>
+            <p class="empty-title">No products match your filters.</p>
+            <p class="empty-sub">Try a different search, or clear the filters to see everything.</p>
+            <button class="btn-line empty-btn" onclick={clearFilters}>Clear filters</button>
+          </div>
+        {:else}
+          {#each visible as p, i (p.sku)}
+            <div
+              class="trow trow-click"
+              class:menu-open={menuSku === p.sku}
+              role="button"
+              tabindex="0"
+              aria-label="View media for {p.name}"
+              onpointerenter={() => p.photos > 0 && prefetchProductMedia(p.sku)}
+              onclick={() => openImages(p.sku)}
+              onkeydown={(event) => {
+                if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                  event.preventDefault()
+                  openImages(p.sku)
+                }
+              }}
             >
-              •••
-            </button>
-            {#if menuSku === p.sku}
-              <div class="row-menu" role="menu">
-                <button class="menu-item" role="menuitem" onclick={() => openEdit(p.sku)}>
-                  <Icon name="gear" size={14} /> Edit product
+              <span class="product-cell">
+                <span class="thumb" style="background: {thumbBg[p.thumb]}">
+                  <ProductArt kind={p.art} size={22} />
+                </span>
+                <span class="name">{p.name}</span>
+              </span>
+              <span class="cell tnum">{p.sku}</span>
+              <span class="cell col-cat">{p.category}</span>
+              <span class="cell col-img tnum">{p.photos} photos</span>
+              <span class="pill row-badge {p.status === 'Ready' ? 'pill-green' : p.status === 'Retired' ? 'pill-gray' : 'pill-amber'}">{p.status}</span>
+              <span class="actions-cell">
+                <button
+                  class="dots"
+                  onclick={(event) => {
+                    event.stopPropagation()
+                    menuSku = menuSku === p.sku ? null : p.sku
+                  }}
+                  aria-label="More actions for {p.name}"
+                >
+                  •••
                 </button>
-                {#if p.status !== 'Retired'}
-                  <button class="menu-item" role="menuitem" onclick={() => openImages(p.sku)}>
-                    <Icon name="image" size={14} /> Manage images
-                  </button>
-                  <button class="menu-item danger" role="menuitem" onclick={() => deleteProduct(p.sku)}>
-                    <Icon name="x" size={14} /> Retire product
-                  </button>
-                {:else}
-                  <button class="menu-item" role="menuitem" onclick={() => restoreProduct(p.sku)}>
-                    <Icon name="refresh" size={14} /> Restore product
-                  </button>
+                {#if menuSku === p.sku}
+                  <div class="row-menu" class:up={i >= visible.length - 2 && visible.length > 2} role="menu">
+                    <button
+                      class="menu-item"
+                      role="menuitem"
+                      onclick={(event) => {
+                        event.stopPropagation()
+                        openEdit(p.sku)
+                      }}
+                    >
+                      <Icon name="gear" size={14} /> Edit product
+                    </button>
+                    {#if p.status !== 'Retired'}
+                      <button
+                        class="menu-item"
+                        role="menuitem"
+                        onclick={(event) => {
+                          event.stopPropagation()
+                          openImages(p.sku)
+                        }}
+                      >
+                        <Icon name="image" size={14} /> Manage images
+                      </button>
+                      <button
+                        class="menu-item danger"
+                        role="menuitem"
+                        onclick={(event) => {
+                          event.stopPropagation()
+                          deleteProduct(p.sku)
+                        }}
+                      >
+                        <Icon name="x" size={14} /> Retire product
+                      </button>
+                    {:else}
+                      <button
+                        class="menu-item"
+                        role="menuitem"
+                        onclick={(event) => {
+                          event.stopPropagation()
+                          restoreProduct(p.sku)
+                        }}
+                      >
+                        <Icon name="refresh" size={14} /> Restore product
+                      </button>
+                    {/if}
+                  </div>
                 {/if}
-              </div>
-            {/if}
-          </span>
-        </div>
-      {/each}
+              </span>
+            </div>
+          {/each}
+        {/if}
+      </div>
     </div>
 
     {#if menuSku}
       <div class="menu-catcher" onclick={() => (menuSku = null)} role="presentation"></div>
     {/if}
 
-    {#if app.products.length === 0}
-      <div class="empty-state table-empty">
-        <span class="icon-chip"><Icon name="box" size={18} /></span>
-        <p class="empty-title">No products yet.</p>
-        <p class="empty-sub">Add your first product so the kiosk can start recognizing items.</p>
-        <button class="btn-red empty-btn" onclick={openAdd}>Add product</button>
-      </div>
-    {:else if filtered.length === 0}
-      <div class="empty-state table-empty">
-        <span class="icon-chip"><Icon name="search" size={18} /></span>
-        <p class="empty-title">No products match your filters.</p>
-        <p class="empty-sub">Try a different search, or clear the filters to see everything.</p>
-        <button class="btn-line empty-btn" onclick={clearFilters}>Clear filters</button>
+    {#if filtered.length > 0}
+      <div class="table-footer">
+        <span class="footer-count tnum">{footerSummary}</span>
+        {#if pages > 1}
+          <nav class="pagination" aria-label="Product catalog pages">
+            {#each pageItems as item}
+              {#if item === '…'}
+                <span class="page-ellipsis" aria-hidden="true">…</span>
+              {:else}
+                <button
+                  class="page-btn tnum"
+                  class:active={item === page}
+                  aria-label="Page {item + 1}"
+                  aria-current={item === page ? 'page' : undefined}
+                  onclick={() => goToPage(item)}
+                >
+                  {item + 1}
+                </button>
+              {/if}
+            {/each}
+          </nav>
+        {/if}
       </div>
     {/if}
-
-    <div class="table-footer">
-      <span class="footer-count tnum">Showing {visible.length} of {filtered.length} products</span>
-      {#if filtered.length > 6}
-        <button class="next-btn" onclick={() => (page = (page + 1) % pages)}>Next products</button>
-      {/if}
-    </div>
   </div>
 </div>
 
@@ -379,10 +491,7 @@
     <input id="np-price" class="field form-input" type="number" min="0" step="0.01" placeholder="e.g. 1.99" bind:value={newPrice} />
     <label class="form-label" for="np-cat">Category</label>
     <div class="select-wrap form-select">
-      <select id="np-cat" class="field select" bind:value={newCategory}>
-        {#each CATEGORIES as c}<option>{c}</option>{/each}
-      </select>
-      <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+      <Select id="np-cat" bind:value={newCategory} options={CATEGORIES} ariaLabel="Category" />
     </div>
     <p class="form-note">New products start as “Needs images” until you add training photos.</p>
   </Modal>
@@ -400,10 +509,7 @@
     <input id="ep-price" class="field form-input" type="number" min="0" step="0.01" bind:value={newPrice} />
     <label class="form-label" for="ep-cat">Category</label>
     <div class="select-wrap form-select">
-      <select id="ep-cat" class="field select" bind:value={newCategory}>
-        {#each CATEGORIES as c}<option>{c}</option>{/each}
-      </select>
-      <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+      <Select id="ep-cat" bind:value={newCategory} options={CATEGORIES} ariaLabel="Category" />
     </div>
     <p class="form-note">SKU {editing.sku} and its class ID stay the same.</p>
   </Modal>
@@ -419,10 +525,7 @@
     {/snippet}
     <label class="form-label" for="img-prod">Product</label>
     <div class="select-wrap form-select">
-      <select id="img-prod" class="field select" bind:value={imagesSku}>
-        {#each liveProducts as p}<option value={p.sku}>{p.name}</option>{/each}
-      </select>
-      <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+      <Select id="img-prod" bind:value={imagesSku} options={liveProductOptions} ariaLabel="Product" />
     </div>
     <div class="img-status">
       <span class="img-thumb" style="background: {thumbBg[imagesProduct.thumb]}">
@@ -448,48 +551,51 @@
 
 <style>
   .page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     animation: fadeIn 0.25s ease both;
   }
   .head-btn {
-    height: 42px;
-    padding: 0 20px;
+    height: 40px;
+    padding: 0 18px;
     font-size: 12px;
   }
 
   .stats {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 28px;
+    gap: clamp(14px, 2vw, 24px);
+    flex-shrink: 0;
   }
   .stat {
     position: relative;
-    height: 128px;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(5px, 0.8vh, 10px);
+    padding: clamp(12px, 1.6vh, 18px) 20px;
   }
   .stat-label {
-    position: absolute;
-    left: 25px;
-    top: 17px;
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--muted);
+    padding-right: 36px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .stat-value {
-    position: absolute;
-    left: 25px;
-    top: 49px;
-    font-size: 24px;
-    line-height: 1;
+    font-size: clamp(20px, 2.4vh, 24px);
+    line-height: 1.2;
     font-weight: 700;
     letter-spacing: -0.3px;
   }
   .stat-delta {
-    position: absolute;
-    left: 25px;
-    top: 95px;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 600;
-    max-width: calc(100% - 50px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -506,29 +612,32 @@
   }
   .stat-icon {
     position: absolute;
-    right: 20px;
-    top: 16px;
+    right: 16px;
+    top: clamp(12px, 1.5vh, 16px);
   }
 
   .table-card {
     position: relative;
-    min-height: 536px;
-    margin-top: 24px;
+    flex: 1;
+    min-height: 0;
+    margin-top: clamp(12px, 1.8vh, 20px);
     display: flex;
     flex-direction: column;
-    padding: 24px;
+    padding: clamp(14px, 2vh, 22px) 22px clamp(12px, 1.6vh, 18px);
+    overflow: hidden;
   }
   .toolbar {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
+    flex-shrink: 0;
   }
   .search-wrap {
     position: relative;
     flex: 1;
-    min-width: 200px;
-    height: 44px;
+    min-width: 180px;
+    height: clamp(36px, 4.4vh, 42px);
   }
   .search {
     width: 100%;
@@ -539,45 +648,41 @@
   .search-icon {
     position: absolute;
     right: 14px;
-    top: 16px;
+    top: 50%;
+    transform: translateY(-50%);
     display: flex;
     color: var(--muted);
     pointer-events: none;
   }
   .select-wrap {
     position: relative;
-    height: 44px;
+    height: clamp(36px, 4.4vh, 42px);
   }
   .cat-select {
-    width: 178px;
+    width: 176px;
   }
   .status-select {
-    width: 190px;
-  }
-  .select {
-    width: 100%;
-    height: 100%;
-    appearance: none;
-    padding-right: 36px;
-    cursor: pointer;
-  }
-  .select-chev {
-    position: absolute;
-    right: 12px;
-    top: 15px;
-    display: flex;
-    color: var(--muted);
-    pointer-events: none;
+    width: 176px;
   }
   .manage-btn {
-    height: 40px;
-    padding: 0 20px;
+    height: clamp(36px, 4.4vh, 42px);
+    padding: 0 18px;
     font-size: 13px;
     white-space: nowrap;
   }
 
   .table {
-    margin-top: 24px;
+    margin-top: clamp(10px, 1.6vh, 18px);
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .tbody {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .trow {
     position: relative;
@@ -585,35 +690,43 @@
     grid-template-columns: minmax(180px, 2.4fr) 1fr 1fr 0.8fr 130px 40px;
     align-items: center;
     gap: 12px;
-    height: 56px;
+    padding: 0 8px;
+    flex: 0 0 auto;
+    height: var(--row-h, 54px);
   }
-  .trow + .trow {
+  .tbody > .trow + .trow {
     border-top: 1px solid var(--border);
   }
   .trow-click {
     cursor: pointer;
+    border-radius: 6px;
+    transition: background-color 0.12s ease;
   }
   .trow-click:hover {
-    background: color-mix(in srgb, var(--chip) 45%, transparent);
+    background: color-mix(in srgb, var(--chip) 55%, transparent);
+  }
+  .trow.menu-open {
+    z-index: 25;
   }
   .thead {
-    height: 38px;
+    flex: 0 0 auto;
+    height: clamp(28px, 3.6vh, 36px);
     border-bottom: 1px solid var(--border);
   }
   .th {
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.3;
     color: var(--muted);
   }
   .product-cell {
     display: flex;
     align-items: center;
-    gap: 17px;
+    gap: 15px;
     min-width: 0;
   }
   .thumb {
-    width: 40px;
-    height: 40px;
+    width: clamp(32px, 4vh, 38px);
+    height: clamp(32px, 4vh, 38px);
     flex-shrink: 0;
     border-radius: 8px;
     color: var(--ink);
@@ -623,7 +736,7 @@
   }
   .name {
     font-size: 14px;
-    line-height: 1.2;
+    line-height: 1.35;
     font-weight: 700;
     color: var(--ink);
     white-space: nowrap;
@@ -631,8 +744,8 @@
     text-overflow: ellipsis;
   }
   .cell {
-    font-size: 12px;
-    line-height: 1;
+    font-size: 12.5px;
+    line-height: 1.35;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -650,11 +763,12 @@
   }
   .dots {
     font-size: 14px;
-    line-height: 1;
+    line-height: 1.2;
     letter-spacing: 1px;
     color: var(--muted);
-    padding: 2px 4px;
+    padding: 4px 6px;
     border-radius: 6px;
+    transition: color 0.12s ease, background-color 0.12s ease;
   }
   .dots:hover {
     color: var(--ink);
@@ -669,33 +783,40 @@
   .row-menu {
     position: absolute;
     right: 0;
-    top: 30px;
-    width: 184px;
-    background: var(--surface);
+    top: 32px;
+    width: 188px;
+    background: var(--surface-raised);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 4px;
+    border-radius: 10px;
+    padding: 5px;
     z-index: 20;
-    box-shadow: 0 8px 22px rgba(23, 23, 23, 0.18);
-    animation: popIn 0.12s ease both;
+    box-shadow: var(--shadow-md);
+    animation: dropdownIn 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .row-menu.up {
+    top: auto;
+    bottom: 32px;
+    animation-name: dropdownUp;
   }
   .menu-item {
     display: flex;
     align-items: center;
     gap: 9px;
     width: 100%;
-    padding: 9px 10px;
-    border-radius: 6px;
+    padding: 8px 10px;
+    border-radius: 7px;
     font-size: 13px;
+    line-height: 1.35;
     font-weight: 500;
     color: var(--ink);
     text-align: left;
+    transition: background-color 0.12s ease;
   }
   .menu-item:hover {
     background: var(--chip);
   }
   .menu-item.danger {
-    color: var(--red);
+    color: var(--danger);
   }
 
   .table-empty {
@@ -710,25 +831,57 @@
   }
   .table-footer {
     margin-top: auto;
-    padding-top: 16px;
+    padding-top: clamp(10px, 1.4vh, 14px);
+    border-top: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 12px;
+    flex-shrink: 0;
   }
   .footer-count {
-    font-size: 11px;
-    line-height: 1;
+    font-size: 12px;
+    line-height: 1.35;
     color: var(--muted);
   }
-  .next-btn {
-    font-size: 11px;
-    line-height: 1;
-    color: var(--muted);
+  .pagination {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
-  .next-btn:hover {
+  .page-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--muted);
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .page-btn:hover:not(.active) {
+    background: var(--chip);
     color: var(--ink);
-    text-decoration: underline;
+  }
+  .page-btn.active {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: var(--accent);
+  }
+  .page-ellipsis {
+    min-width: 24px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--muted);
+    user-select: none;
   }
 
   .form-label {
@@ -795,9 +948,6 @@
   }
 
   @media (max-width: 1000px) {
-    .stats {
-      grid-template-columns: 1fr;
-    }
     .trow {
       grid-template-columns: minmax(140px, 2fr) 1fr 120px 40px;
     }

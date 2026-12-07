@@ -7,6 +7,7 @@ import json
 from fastapi import APIRouter, HTTPException
 from store import PreconditionFailed, Store
 
+from .captures import read_manifests
 from .catalog import CATALOG_PATH, read_catalog
 from .schemas import ProductCreate, ProductPatch
 from .storage import StoreDep
@@ -24,10 +25,8 @@ def _derive(store: Store) -> tuple[dict[str, int], set[str]]:
     """Labelled train+val frames per SKU, and the SKUs that have a ready train capture."""
     photos: dict[str, int] = {}
     has_train: set[str] = set()
-    for key in store.keys("captures/"):
-        if not key.endswith("/manifest.json"):
-            continue
-        m = json.loads(store.get(key))
+    manifest_keys = [key for key in store.keys("captures/") if key.endswith("/manifest.json")]
+    for m in read_manifests(store, manifest_keys):
         if m["kind"] in ("train", "val"):
             photos[m["sku"]] = photos.get(m["sku"], 0) + m["frames"]["labelled"]
         if m["kind"] == "train":

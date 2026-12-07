@@ -77,9 +77,9 @@
     gap: 14px;
   }
   .mascot.dark {
-    --bub-bg: var(--dark2);
-    --bub-border: #55574f;
-    --bub-ink: var(--surface);
+    --bub-bg: var(--cam-bub-bg);
+    --bub-border: var(--cam-bub-border);
+    --bub-ink: var(--cam-ink);
   }
 
   .bubble {
@@ -126,7 +126,7 @@
     color: var(--ink);
   }
   .mascot.dark pre {
-    color: var(--surface);
+    color: var(--cam-ink);
   }
 
   .spark {

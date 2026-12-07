@@ -21,8 +21,8 @@
     align-items: center;
     justify-content: center;
     text-align: center;
-    padding: 32px;
-    overflow-y: auto;
+    padding: 24px;
+    overflow: hidden;
   }
   .mascot-stage {
     width: 152px;
@@ -37,22 +37,22 @@
   .title {
     margin-top: 20px;
     font-size: 42px;
-    line-height: 1;
+    line-height: 1.15;
     font-weight: 700;
     letter-spacing: -0.6px;
     animation: fadeUp 0.4s ease 0.08s both;
   }
   .subtitle {
-    margin-top: 14px;
+    margin-top: 12px;
     font-size: 18px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--ink);
     animation: fadeUp 0.4s ease 0.16s both;
   }
   .total {
     margin-top: 18px;
     font-size: 30px;
-    line-height: 1;
+    line-height: 1.2;
     font-weight: 700;
     animation: fadeUp 0.4s ease 0.24s both;
   }

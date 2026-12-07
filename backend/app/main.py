@@ -23,7 +23,9 @@ from .inference import (
     stop_model_watcher,
 )
 from .monitoring import router as monitoring_router
+from .overview import router as overview_router
 from .products import router as products_router
+from .review import router as review_router
 from .schemas import Detection, ImageSize, Item, RecognizeResponse
 from .storage import get_store
 from .telemetry import SNAPSHOT_KEY, SnapshotPublisher, publish_enabled, telemetry
@@ -80,7 +82,9 @@ async def track_requests(request: Request, call_next):
 
 app.include_router(captures_router)
 app.include_router(monitoring_router)
+app.include_router(overview_router)
 app.include_router(products_router)
+app.include_router(review_router)
 app.include_router(training_router)
 
 

@@ -33,6 +33,20 @@ class Store:
             return self.gcs.bucket(self.bucket).blob(key).download_as_bytes()
         return (self.dir / key).read_bytes()
 
+    def get_or_none(self, key: str) -> bytes | None:
+        """Read a key in a single round-trip; returns None when absent."""
+        if self.bucket:
+            from google.api_core import exceptions
+
+            try:
+                return self.gcs.bucket(self.bucket).blob(key).download_as_bytes()
+            except exceptions.NotFound:
+                return None
+        path = self.dir / key
+        if not path.is_file():
+            return None
+        return path.read_bytes()
+
     def get_with_etag(self, key: str) -> tuple[bytes | None, str | None]:
         """(bytes, generation) for a conditional read; (None, None) if the key is missing. Local has no generation."""
         if self.bucket:
@@ -95,6 +109,20 @@ class Store:
         if self.bucket:
             return self.gcs.bucket(self.bucket).blob(key).exists()
         return (self.dir / key).is_file()
+
+    def delete(self, key: str) -> None:
+        """Delete a key if present; no-op when absent."""
+        if self.bucket:
+            from google.api_core import exceptions
+
+            try:
+                self.gcs.bucket(self.bucket).blob(key).delete()
+            except exceptions.NotFound:
+                pass
+            return
+        path = self.dir / key
+        if path.is_file():
+            path.unlink()
 
     def download(self, key: str, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

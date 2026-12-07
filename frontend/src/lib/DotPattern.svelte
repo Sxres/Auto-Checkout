@@ -1,4 +1,5 @@
 <script>
+  import { app } from './state.svelte.js'
   let { text = 'AUTO' } = $props()
 
   let canvas = $state()
@@ -44,17 +45,17 @@
     ' ': ['00', '00', '00', '00', '00', '00'],
   }
 
-  function buildWordDots(rawText, W, centerY) {
+  function buildWordDots(rawText, W, centerY, visibleW = W, visibleH = 768) {
     const lines = String(rawText || '')
       .toUpperCase()
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
-    if (!lines.length) return { points: [], size: 28 }
+    if (!lines.length) return { points: [], size: 32, bounds: null }
 
     const glyphRows = 6
-    const letterGapCols = 1.7
-    const lineGapRows = 2
+    const letterGapCols = 1.35
+    const lineGapRows = 1.8
 
     const lineSpecs = lines.map((line) => {
       const chars = Array.from(line)
@@ -71,11 +72,11 @@
     const maxCols = Math.max(...lineSpecs.map((s) => s.colSpan), 1)
     const totalRows = lines.length * glyphRows + (lines.length - 1) * lineGapRows
 
-    // Keep exact original dot size (28) while keeping clear separation between letters
-    const maxW = 636
-    const maxH = 260
-    const pitch = Math.min(32, (maxW - 28) / Math.max(1, maxCols - 1), (maxH - 28) / Math.max(1, totalRows - 1))
-    const size = Math.min(28, pitch * 0.88)
+    // Fill ~86% of the visible hero width with big, legible dots that never clip on narrow viewports
+    const maxW = Math.min(860, visibleW * 0.86)
+    const maxH = Math.min(340, visibleH * 0.44)
+    const pitch = Math.min(44, maxW / Math.max(1, maxCols), maxH / Math.max(1, totalRows))
+    const size = Math.min(40, pitch * 0.92)
     const totalH = (totalRows - 1) * pitch
     const startY = centerY - totalH / 2
 
@@ -107,6 +108,7 @@
   $effect(() => {
     const art = canvas
     const currentText = text
+    app.theme // re-read theme tokens whenever the active theme changes
     if (!art) return
     const ctx = art.getContext('2d')
     if (!ctx) return
@@ -114,14 +116,14 @@
     const css = getComputedStyle(document.documentElement)
     const token = (name, fallback) => css.getPropertyValue(name).trim() || fallback
 
-    const bgColor = token('--ink', '#171717')
-    const bitsColor = token('--cam-border', '#6a7065')
-    const barsColor = token('--bg', '#cdd1ca')
-    const dotsColor = token('--red', '#d4402b')
+    const bgColor = token('--hero-bg', '#171717')
+    const bitsColor = token('--hero-bits', '#6a7065')
+    const barsColor = token('--hero-bars', '#cdd1ca')
+    const dotsColor = token('--hero-dots', '#d4402b')
 
     const W = 1024
     const H = 768
-    const wordLayout = buildWordDots(currentText, W, H * 0.43)
+    let wordLayout = buildWordDots(currentText, W, H * 0.44)
 
     const state = {
       W,
@@ -199,8 +201,8 @@
           aspect: 1,
           speed: 0.9,
           phase: 7.9710310400001045,
-          scale: 72,
-          cut: 42,
+          scale: 36,
+          cut: 36,
           visible: true,
           chars: '#+=-.',
           zone: 'Word',
@@ -372,7 +374,7 @@
           const f = field(l, pt.x, pt.y, s, pt.i, pt.j)
           if (f < l.cut / 100) continue
           const k = 1 - ((1 - f) * l.range) / 100
-          const d = l.size * k
+          const d = wordLayout.size * k
           if (d < 0.35) continue
           mark(path, l, pt.x, pt.y, d, d)
         }
@@ -516,7 +518,14 @@
       const dpr = Math.min(devicePixelRatio || 1, 2)
       art.width = Math.max(1, Math.round(art.clientWidth * dpr))
       art.height = Math.max(1, Math.round(art.clientHeight * dpr))
-      layers.forEach((l) => dirty.add(l))
+      const zoom = Math.max(art.width / W, art.height / H)
+      const visibleW = art.width / zoom
+      const visibleH = art.height / zoom
+      wordLayout = buildWordDots(currentText, W, H * 0.44, visibleW, visibleH)
+      layers.forEach((l) => {
+        if (l.zone === 'Word') l.size = wordLayout.size
+        dirty.add(l)
+      })
       schedule()
     }
 

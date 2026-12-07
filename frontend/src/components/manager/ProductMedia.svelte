@@ -1,16 +1,35 @@
 <script>
   import { onMount } from 'svelte'
   import Icon from '../../lib/Icon.svelte'
-  import { listCaptures, captureImageUrl, framesSupported } from '../../lib/capture.js'
+  import Select from '../../lib/Select.svelte'
+  import {
+    listCaptures,
+    getCachedCaptures,
+    captureImageUrl,
+    framesSupported,
+    preloadImage,
+    THUMB_WIDTH,
+  } from '../../lib/capture.js'
 
   let { sku } = $props()
 
+  function sortCaptures(rows) {
+    return [...rows].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+  }
+
+  function defaultSelectedId(rows) {
+    const withFrames = rows.find((c) => c.images.length > 0)
+    return (withFrames ?? rows[0])?.capture_id ?? null
+  }
+
   let captures = $state([])
-  let loading = $state(true)
+  let loading = $state(false)
   let loadError = $state('')
   let selectedId = $state(null)
   let index = $state(0)
   let strip = $state()
+  let stripReady = $state(false)
+  let heroImg = $state()
 
   let selected = $derived(captures.find((c) => c.capture_id === selectedId) ?? null)
   let images = $derived(selected?.images ?? [])
@@ -23,15 +42,27 @@
     return { title: 'No labelled frames', sub: 'The annotator found no product boxes in this capture.' }
   })
 
-  async function load() {
+  async function load({ fresh = false } = {}) {
+    const cached = !fresh ? getCachedCaptures(sku) : null
+    if (cached) {
+      captures = sortCaptures(cached)
+      if (!captures.some((c) => c.capture_id === selectedId)) {
+        selectedId = defaultSelectedId(captures)
+        index = 0
+      } else if (index >= images.length) {
+        index = 0
+      }
+      loading = false
+      loadError = ''
+      return
+    }
     loading = true
     loadError = ''
     try {
-      const rows = await listCaptures(sku)
-      captures = rows.sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+      const rows = await listCaptures(sku, { fresh })
+      captures = sortCaptures(rows)
       if (!captures.some((c) => c.capture_id === selectedId)) {
-        const withFrames = captures.find((c) => c.images.length > 0)
-        selectedId = (withFrames ?? captures[0])?.capture_id ?? null
+        selectedId = defaultSelectedId(captures)
         index = 0
       } else if (index >= images.length) {
         index = 0
@@ -64,10 +95,18 @@
     return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   }
 
+  let captureOptions = $derived(captures.map((c) => ({ value: c.capture_id, label: captureLabel(c) })))
+
   $effect(() => {
     if (!images.length) return
     const onKey = (event) => {
-      if (event.target instanceof HTMLSelectElement) return
+      if (
+        event.target instanceof HTMLSelectElement ||
+        event.target?.closest?.('[role="combobox"], [role="listbox"]') ||
+        document.querySelector('[role="listbox"]')
+      ) {
+        return
+      }
       if (event.key === 'ArrowLeft') step(-1)
       else if (event.key === 'ArrowRight') step(1)
     }
@@ -81,7 +120,37 @@
     if (thumb) strip.scrollTo({ left: thumb.offsetLeft - strip.clientWidth / 2 + thumb.clientWidth / 2, behavior: 'smooth' })
   })
 
-  onMount(load)
+  $effect(() => {
+    if (!selected || !current) {
+      stripReady = false
+      return
+    }
+    // Let the active preview image load first before filmstrip thumbnails compete for connections.
+    if (heroImg?.complete && heroImg.naturalWidth > 0) {
+      stripReady = true
+      return
+    }
+    stripReady = false
+    const fallback = setTimeout(() => {
+      stripReady = true
+    }, 220)
+    return () => clearTimeout(fallback)
+  })
+
+  $effect(() => {
+    if (!selected || !images.length || !framesSupported) return
+    const offsets = [1, 2, -1, 3, 4, -2]
+    for (const offset of offsets) {
+      const target = index + offset
+      if (target < 0 || target >= images.length) continue
+      const priority = Math.abs(offset) === 1 ? 'high' : 'low'
+      preloadImage(captureImageUrl(selected.capture_id, images[target]), { priority })
+    }
+  })
+
+  onMount(() => {
+    load()
+  })
 </script>
 
 <section class="media" aria-label="Captured frames">
@@ -90,15 +159,18 @@
     <div class="media-tools">
       {#if captures.length}
         <span class="media-select">
-          <select class="field" aria-label="Capture" value={selectedId} onchange={(event) => selectCapture(event.currentTarget.value)}>
-            {#each captures as c (c.capture_id)}
-              <option value={c.capture_id}>{captureLabel(c)}</option>
-            {/each}
-          </select>
-          <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+          <Select
+            value={selectedId}
+            options={captureOptions}
+            compact
+            align="right"
+            menuMinWidth={260}
+            ariaLabel="Capture"
+            onchange={(id) => selectCapture(id)}
+          />
         </span>
       {/if}
-      <button class="btn-line media-refresh" onclick={load} disabled={loading}>
+      <button class="btn-line media-refresh" onclick={() => load({ fresh: true })} disabled={loading}>
         <Icon name="refresh" size={13} /> Refresh
       </button>
     </div>
@@ -111,7 +183,7 @@
       <span class="icon-chip"><Icon name="alert" size={18} /></span>
       <p class="empty-title">Could not load captures</p>
       <p class="empty-sub">{loadError}</p>
-      <button class="btn-line" onclick={load}>Retry</button>
+      <button class="btn-line" onclick={() => load({ fresh: true })}>Retry</button>
     </div>
   {:else if captures.length === 0}
     <div class="empty-state">
@@ -121,7 +193,16 @@
     </div>
   {:else if current}
     <div class="preview">
-      <img class="preview-img" src={captureImageUrl(selected.capture_id, current)} alt="Frame {current}" />
+      <img
+        bind:this={heroImg}
+        class="preview-img"
+        src={captureImageUrl(selected.capture_id, current)}
+        alt="Frame {current}"
+        fetchpriority="high"
+        decoding="async"
+        onload={() => (stripReady = true)}
+        onerror={() => (stripReady = true)}
+      />
       <button class="nav prev" disabled={index === 0} onclick={() => step(-1)} aria-label="Previous frame">
         <span class="flip"><Icon name="chevronRight" size={18} /></span>
       </button>
@@ -136,7 +217,15 @@
     <div class="strip" bind:this={strip}>
       {#each images as name, i (name)}
         <button class="strip-thumb" class:active={i === index} onclick={() => (index = i)} aria-label="Frame {name}" aria-current={i === index}>
-          <img src={captureImageUrl(selected.capture_id, name)} alt="" loading="lazy" />
+          {#if stripReady}
+            <img
+              src={captureImageUrl(selected.capture_id, name, { width: THUMB_WIDTH })}
+              alt=""
+              loading="lazy"
+              fetchpriority="low"
+              decoding="async"
+            />
+          {/if}
         </button>
       {/each}
     </div>
@@ -182,23 +271,8 @@
     position: relative;
     display: inline-flex;
     min-width: 0;
-  }
-  .media-select select {
-    appearance: none;
+    width: min(300px, 42vw);
     height: 34px;
-    padding-right: 30px;
-    font-size: 12.5px;
-    max-width: 300px;
-    text-overflow: ellipsis;
-  }
-  .select-chev {
-    position: absolute;
-    right: 9px;
-    top: 50%;
-    translate: 0 -50%;
-    pointer-events: none;
-    color: var(--muted);
-    display: inline-flex;
   }
   .media-refresh {
     height: 34px;
@@ -301,7 +375,7 @@
     border-radius: 8px;
     overflow: hidden;
     cursor: pointer;
-    background: none;
+    background: var(--chip);
     opacity: 0.65;
   }
   .strip-thumb:hover {

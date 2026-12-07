@@ -3,7 +3,7 @@
   import Icon from '../../lib/Icon.svelte'
   import Mascot from '../../lib/Mascot.svelte'
   import { focusDialog } from '../../lib/dialog.js'
-  import { app, toast } from '../../lib/state.svelte.js'
+  import { app, toast, markStaffCalled } from '../../lib/state.svelte.js'
 
   const GREETING = "Hi, I'm Byte! What can I help you with?"
 
@@ -53,6 +53,7 @@
   function callStaff() {
     if (staffCalled) return
     staffCalled = true
+    markStaffCalled()
     messages.push({
       from: 'byte',
       text: "Done! I've let the team know — someone will be with you in a moment.",
@@ -120,7 +121,7 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
-    box-shadow: 0 16px 40px rgba(23, 23, 23, 0.32);
+    box-shadow: var(--shadow-lg);
     overflow: hidden;
     outline: none;
   }
@@ -180,8 +181,8 @@
   .msg.you {
     align-self: flex-end;
     border-radius: 12px 12px 4px 12px;
-    background: var(--ink);
-    color: var(--surface);
+    background: var(--accent);
+    color: var(--accent-ink);
   }
   .msg.typing {
     display: inline-flex;
