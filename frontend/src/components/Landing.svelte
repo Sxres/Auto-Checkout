@@ -87,9 +87,9 @@
     inset: 0;
     display: grid;
     grid-template-columns: 1.39fr 1fr;
-    gap: 32px;
-    padding: 64px;
-    overflow-y: auto;
+    gap: clamp(16px, 2.4vw, 32px);
+    padding: clamp(16px, 3.5vh, 48px) clamp(20px, 3.5vw, 56px);
+    overflow: hidden;
     animation: fadeIn 0.3s ease both;
   }
 
@@ -98,9 +98,9 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    min-height: 620px;
-    padding: 48px;
-    background: var(--ink);
+    min-height: 0;
+    padding: clamp(20px, 3.2vh, 44px);
+    background: var(--hero-bg);
     border-radius: 14px;
     animation: fadeUp 0.4s ease both;
   }
@@ -113,9 +113,9 @@
     height: 150px;
     background: linear-gradient(
       to top,
-      rgba(23, 23, 23, 0.72) 0%,
-      rgba(23, 23, 23, 0.25) 55%,
-      rgba(23, 23, 23, 0) 100%
+      color-mix(in srgb, var(--hero-bg) 78%, transparent) 0%,
+      color-mix(in srgb, var(--hero-bg) 28%, transparent) 55%,
+      transparent 100%
     );
     pointer-events: none;
     z-index: 1;
@@ -126,26 +126,28 @@
     margin-top: auto;
     height: 56px;
     width: 100%;
-    font-size: 13px;
-    background: #bc3623;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    font-size: 14px;
+    background: var(--hero-cta);
+    color: var(--accent-ink);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   }
 
   .gate {
     display: flex;
     flex-direction: column;
-    min-height: 620px;
-    padding: 32px;
+    min-height: 0;
+    overflow: hidden;
+    padding: clamp(16px, 2.8vh, 30px);
     animation: fadeUp 0.4s ease 0.06s both;
   }
   .gate-head {
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: 16px;
   }
   .lock-chip {
-    width: 44px;
-    height: 44px;
+    width: clamp(36px, 4.6vh, 44px);
+    height: clamp(36px, 4.6vh, 44px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -156,33 +158,33 @@
   }
   .gate-title {
     font-size: 20px;
-    line-height: 1;
+    line-height: 1.25;
     font-weight: 700;
   }
   .gate-sub {
-    margin-top: 15px;
+    margin-top: clamp(8px, 1.4vh, 14px);
     font-size: 14px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--muted);
   }
   .pin-label {
-    margin-top: 35px;
+    margin-top: clamp(12px, 2.2vh, 28px);
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.25;
     font-weight: 600;
     letter-spacing: 1.2px;
     text-transform: uppercase;
     color: var(--muted);
   }
   .pin-boxes {
-    margin-top: 20px;
+    margin-top: clamp(8px, 1.4vh, 16px);
     display: flex;
     gap: 10px;
   }
   .pin-box {
     flex: 1;
     min-width: 0;
-    height: 58px;
+    height: clamp(38px, 5.5vh, 54px);
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -204,17 +206,18 @@
   .pin-error {
     margin-top: 6px;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 600;
-    color: var(--red);
+    color: var(--danger);
   }
 
   .keypad {
-    margin-top: 24px;
-    flex: 1 0 auto;
+    margin-top: clamp(12px, 1.8vh, 22px);
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(4, minmax(50px, 1fr));
+    grid-template-rows: repeat(4, minmax(0, 1fr));
     gap: 8px;
   }
   .key {
@@ -240,17 +243,17 @@
   }
 
   .unlock {
-    margin-top: 24px;
+    margin-top: clamp(12px, 1.8vh, 22px);
     flex-shrink: 0;
-    height: 52px;
+    height: clamp(40px, 5.2vh, 52px);
     width: 100%;
     font-size: 13px;
   }
   .gate-note {
-    margin-top: 18px;
+    margin-top: clamp(8px, 1.4vh, 16px);
     text-align: center;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     color: var(--muted);
   }
 
@@ -275,17 +278,14 @@
   @media (max-width: 980px) {
     .landing {
       grid-template-columns: 1fr;
-      grid-auto-rows: max-content;
-      padding: 32px;
+      grid-template-rows: minmax(0, 0.8fr) minmax(0, 1.2fr);
+      padding: 20px;
     }
     .hero {
-      min-height: 360px;
+      min-height: 0;
     }
     .gate {
       min-height: 0;
-    }
-    .unlock {
-      margin-top: 32px;
     }
   }
 </style>

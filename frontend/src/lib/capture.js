@@ -197,15 +197,125 @@ const http = {
 
 const impl = CAPTURE_URL ? http : mock
 
+const capturesCache = new Map()
+const capturesInFlight = new Map()
+const preloadedImages = new Map()
+const MAX_PRELOADED_IMAGES = 200
+
 export const fetchCaptureProducts = (...args) => impl.fetchCaptureProducts(...args)
 export const createCapture = (...args) => impl.createCapture(...args)
 export const uploadCapture = (...args) => impl.uploadCapture(...args)
 export const getCapture = (...args) => impl.getCapture(...args)
-export const listCaptures = (...args) => impl.listCaptures(...args)
+
+export function getCachedCaptures(sku) {
+  return capturesCache.get(sku) ?? null
+}
+
+export function invalidateCaptures(sku) {
+  if (sku) capturesCache.delete(sku)
+  else capturesCache.clear()
+}
+
+export function listCaptures(sku, { fresh = false } = {}) {
+  if (!fresh && capturesCache.has(sku)) return Promise.resolve(capturesCache.get(sku))
+  if (!fresh && capturesInFlight.has(sku)) return capturesInFlight.get(sku)
+
+  const promise = impl
+    .listCaptures(sku)
+    .then((rows) => {
+      capturesCache.set(sku, rows)
+      return rows
+    })
+    .finally(() => {
+      if (capturesInFlight.get(sku) === promise) capturesInFlight.delete(sku)
+    })
+
+  capturesInFlight.set(sku, promise)
+  return promise
+}
 
 // Frame image URL for the catalog viewer. The mock has no frame JPEGs.
-export function captureImageUrl(captureId, name) {
-  return CAPTURE_URL ? `${CAPTURE_URL}/captures/${captureId}/images/${encodeURIComponent(name)}` : null
+// Pass { width } (e.g. 220) to request a lightweight resized thumbnail for strips.
+export function captureImageUrl(captureId, name, { width } = {}) {
+  if (!CAPTURE_URL) return null
+  const base = `${CAPTURE_URL}/captures/${captureId}/images/${encodeURIComponent(name)}`
+  return width ? `${base}?w=${width}` : base
 }
 
 export const framesSupported = Boolean(CAPTURE_URL)
+export const THUMB_WIDTH = 220
+
+export function preloadImage(url, { priority = 'low' } = {}) {
+  if (!url || typeof Image === 'undefined') return
+  if (preloadedImages.has(url)) {
+    const img = preloadedImages.get(url)
+    preloadedImages.delete(url)
+    preloadedImages.set(url, img)
+    return
+  }
+  const img = new Image()
+  img.decoding = 'async'
+  if ('fetchPriority' in img) img.fetchPriority = priority
+  img.onload = () => {
+    img.decode?.().catch(() => {})
+  }
+  img.src = url
+  preloadedImages.set(url, img)
+  if (preloadedImages.size > MAX_PRELOADED_IMAGES) {
+    preloadedImages.delete(preloadedImages.keys().next().value)
+  }
+}
+
+export function prefetchProductMedia(sku, { frames = 4, thumbs = 6 } = {}) {
+  if (!framesSupported || !sku) return Promise.resolve()
+  return listCaptures(sku)
+    .then((rows) => {
+      const sorted = [...rows].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+      const first = sorted.find((c) => c.images?.length > 0)
+      if (!first) return
+      for (const name of first.images.slice(0, frames)) {
+        preloadImage(captureImageUrl(first.capture_id, name), { priority: 'low' })
+      }
+      for (const name of first.images.slice(0, thumbs)) {
+        preloadImage(captureImageUrl(first.capture_id, name, { width: THUMB_WIDTH }), { priority: 'low' })
+      }
+    })
+    .catch(() => {})
+}
+
+// Gentle background prefetch queue for visible catalog rows so opening any product's
+// media modal feels instantaneous without saturating connections on initial render.
+const bgQueue = []
+const bgQueued = new Set()
+let bgActive = 0
+const BG_CONCURRENCY = 2
+
+function scheduleIdle(fn) {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: 600 })
+  else setTimeout(fn, 80)
+}
+
+function drainBgQueue() {
+  while (bgActive < BG_CONCURRENCY && bgQueue.length > 0) {
+    const sku = bgQueue.shift()
+    bgQueued.delete(sku)
+    if (capturesCache.has(sku)) continue
+    bgActive += 1
+    prefetchProductMedia(sku, { frames: 2, thumbs: 4 }).finally(() => {
+      bgActive -= 1
+      if (bgQueue.length > 0) scheduleIdle(drainBgQueue)
+    })
+  }
+}
+
+export function prefetchCatalogRows(skus) {
+  if (!framesSupported || !skus?.length) return
+  let added = false
+  for (const sku of skus) {
+    if (!sku || capturesCache.has(sku) || capturesInFlight.has(sku) || bgQueued.has(sku)) continue
+    bgQueued.add(sku)
+    bgQueue.push(sku)
+    added = true
+  }
+  if (added && bgActive < BG_CONCURRENCY) scheduleIdle(drainBgQueue)
+}

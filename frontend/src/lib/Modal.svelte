@@ -44,7 +44,7 @@
   .scrim {
     position: fixed;
     inset: 0;
-    background: rgba(23, 23, 23, 0.48);
+    background: var(--scrim);
     display: grid;
     place-items: center;
     z-index: 100;
@@ -55,7 +55,7 @@
     max-width: calc(100vw - 48px);
     max-height: calc(100vh - 48px);
     overflow-y: auto;
-    box-shadow: 0 18px 48px rgba(23, 23, 23, 0.3);
+    box-shadow: var(--shadow-lg);
     animation: popIn 0.2s ease both;
   }
   .modal.fit {
@@ -82,7 +82,7 @@
   }
   .modal-title {
     font-size: 18px;
-    line-height: 1;
+    line-height: 1.25;
     font-weight: 700;
   }
   .modal-close {

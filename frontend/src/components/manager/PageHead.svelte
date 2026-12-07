@@ -15,33 +15,33 @@
 <style>
   .head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 24px;
-    padding-top: 31px;
-    margin-bottom: 36px;
+    gap: 20px;
+    padding-top: clamp(12px, 2vh, 24px);
+    margin-bottom: clamp(12px, 2vh, 22px);
+    flex-shrink: 0;
   }
   .head-text {
     min-width: 0;
   }
   .title {
-    font-size: 30px;
-    line-height: 1;
+    font-size: clamp(22px, 2.8vh, 28px);
+    line-height: 1.2;
     font-weight: 700;
     letter-spacing: -0.3px;
     color: var(--ink);
   }
   .subtitle {
-    margin-top: 15px;
-    font-size: 14px;
-    line-height: 1;
+    margin-top: clamp(4px, 0.8vh, 8px);
+    font-size: 13px;
+    line-height: 1.4;
     color: var(--muted);
   }
   .actions {
-    margin-top: 5px;
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-shrink: 0;
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -50,10 +50,10 @@
   @media (max-width: 760px) {
     .head {
       flex-direction: column;
-      gap: 16px;
+      align-items: flex-start;
+      gap: 12px;
     }
     .actions {
-      margin-top: 0;
       justify-content: flex-start;
     }
   }

@@ -3,6 +3,7 @@
   import Icon from '../../lib/Icon.svelte'
   import Mascot from '../../lib/Mascot.svelte'
   import ProductArt from '../../lib/ProductArt.svelte'
+  import ThemePicker from '../../lib/ThemePicker.svelte'
   import HelpChat from './HelpChat.svelte'
   import {
     app,
@@ -209,6 +210,7 @@
     <div class="mini-actions">
       <button class="mini-btn" onclick={() => (app.modal = 'startover')}>Start over</button>
       <button class="mini-btn" onclick={() => go('landing')}>Staff access</button>
+      <ThemePicker variant="pill" align="left" />
     </div>
 
     <div class="top-chip">
@@ -396,23 +398,23 @@
   }
   .det-box {
     position: absolute;
-    border: 2px solid var(--green-bg);
+    border: 2px solid var(--det-border);
     border-radius: 12px;
-    background: rgba(220, 229, 213, 0.05);
+    background: color-mix(in srgb, var(--det-border) 8%, transparent);
     animation: popIn 0.3s ease both;
   }
   .det-chip {
     position: absolute;
-    height: 28px;
+    min-height: 28px;
     display: flex;
     align-items: center;
-    padding: 0 8px;
-    background: var(--green-bg);
-    color: var(--ink);
+    padding: 4px 10px;
+    background: var(--det-bg);
+    color: var(--det-ink);
     border-radius: 8px;
     font-size: 13px;
     font-weight: 700;
-    line-height: 1;
+    line-height: 1.25;
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
     animation: popIn 0.3s ease both;
     white-space: nowrap;
@@ -444,15 +446,15 @@
   .video-title {
     max-width: 480px;
     font-size: 24px;
-    line-height: 1.15;
+    line-height: 1.25;
     font-weight: 700;
-    color: var(--white);
+    color: var(--cam-ink);
   }
   .video-sub {
     max-width: 440px;
     font-size: 16px;
-    line-height: 1.3;
-    color: var(--white);
+    line-height: 1.4;
+    color: var(--cam-ink);
     opacity: 0.85;
   }
   .top-chip {
@@ -465,25 +467,25 @@
     gap: 8px;
     padding: 7px 12px;
     border-radius: 999px;
-    background: rgba(42, 42, 41, 0.66);
-    border: 1px solid rgba(226, 229, 222, 0.14);
+    background: var(--cam-glass);
+    border: 1px solid var(--cam-glass-border);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    color: var(--surface);
+    color: var(--cam-ink);
     animation: fadeUp 0.3s ease both;
   }
   .kiosk-name {
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     font-weight: 700;
-    color: var(--white);
+    color: var(--cam-ink);
   }
   .cam-state {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.3;
     opacity: 0.9;
   }
   .cam-state .dot {
@@ -503,23 +505,28 @@
     left: 14px;
     z-index: 10;
     display: flex;
+    align-items: center;
     gap: 8px;
     animation: fadeUp 0.3s ease both;
   }
   .mini-btn {
-    padding: 12px 20px;
+    height: 38px;
+    padding: 0 18px;
+    display: inline-flex;
+    align-items: center;
     border-radius: 999px;
     background: var(--surface);
     border: 1px solid var(--border);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--shadow-sm);
     color: var(--ink);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
-    line-height: 1;
-    transition: background 0.15s ease;
+    line-height: 1.3;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
   .mini-btn:hover {
     background: var(--chip);
+    border-color: var(--border-strong);
   }
 
   .side {
@@ -535,7 +542,7 @@
     display: flex;
     flex-direction: column;
     padding: 18px 20px 20px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--shadow-md);
   }
   .cart-head {
     display: flex;
@@ -546,12 +553,12 @@
   }
   .cart-title {
     font-size: 18px;
-    line-height: 1;
+    line-height: 1.25;
     font-weight: 700;
   }
   .cart-count {
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.3;
     color: var(--muted);
   }
   .cart-items {
@@ -562,18 +569,18 @@
   }
   .cart-row {
     position: relative;
-    height: 72px;
+    height: 74px;
     animation: fadeUp 0.25s ease both;
   }
   .cart-thumb {
     position: absolute;
     left: 0;
-    top: 0;
+    top: 2px;
     width: 40px;
     height: 44px;
     background: var(--chip);
     border-radius: 8px;
-    box-shadow: 0 2px 6px rgba(23, 23, 23, 0.12);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -582,10 +589,10 @@
   .cart-name {
     position: absolute;
     left: 52px;
-    top: 2px;
-    max-width: calc(100% - 150px);
+    top: 1px;
+    max-width: calc(100% - 148px);
     font-size: 16px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 700;
     white-space: nowrap;
     overflow: hidden;
@@ -594,16 +601,16 @@
   .cart-price {
     position: absolute;
     right: 0;
-    top: 1px;
+    top: 0;
     font-size: 18px;
-    line-height: 1;
+    line-height: 1.3;
     font-weight: 700;
   }
   .step-btn {
     position: absolute;
-    top: 30px;
+    top: 32px;
     font-size: 20px;
-    line-height: 1;
+    line-height: 1.1;
     color: var(--ink);
     padding: 2px 6px;
     border-radius: 6px;
@@ -612,30 +619,30 @@
     background: var(--chip);
   }
   .step-btn.minus {
-    left: 58px;
+    left: 54px;
   }
   .step-btn.plus {
-    left: 126px;
+    left: 122px;
   }
   .cart-qty {
     position: absolute;
-    left: 100px;
-    top: 33px;
+    left: 96px;
+    top: 34px;
     width: 22px;
     text-align: center;
     font-size: 16px;
-    line-height: 1;
+    line-height: 1.25;
   }
   .remove-btn {
     position: absolute;
     right: 0;
     top: 38px;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     color: var(--muted);
   }
   .remove-btn:hover {
-    color: var(--red);
+    color: var(--danger);
     text-decoration: underline;
   }
   .cart-empty {
@@ -659,11 +666,11 @@
   }
   .total-label {
     font-size: 16px;
-    line-height: 1;
+    line-height: 1.3;
   }
   .total-value {
     font-size: 28px;
-    line-height: 1;
+    line-height: 1.2;
     font-weight: 700;
     letter-spacing: -0.5px;
     animation: tick 0.25s ease both;
@@ -698,11 +705,12 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 12px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
-    transition: background 0.15s ease;
+    box-shadow: var(--shadow-md);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
   .help-btn:hover {
     background: var(--chip);
+    border-color: var(--border-strong);
   }
   .help-btn.open {
     background: var(--chip);
@@ -725,7 +733,7 @@
   .help-label {
     font-size: 16px;
     font-weight: 700;
-    line-height: 1;
+    line-height: 1.3;
   }
   .status-pill {
     position: absolute;
@@ -740,13 +748,19 @@
     min-height: 44px;
     padding: 10px 18px;
     border-radius: 999px;
-    background: var(--chip);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-    transition: background 0.3s ease;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-md);
+    transition: background-color 0.3s ease, border-color 0.3s ease;
     animation: fadeUp 0.3s ease both;
   }
   .status-pill.done {
     background: var(--green-bg);
+    border-color: color-mix(in srgb, var(--green) 35%, transparent);
+  }
+  .status-pill.done .status-icon,
+  .status-pill.done .status-text {
+    color: var(--green);
   }
   .status-icon {
     display: flex;
@@ -755,7 +769,8 @@
   }
   .status-text {
     font-size: 14px;
-    line-height: 1.3;
+    line-height: 1.35;
+    font-weight: 500;
     color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
@@ -776,7 +791,7 @@
   .scrim {
     position: absolute;
     inset: 0;
-    background: rgba(23, 23, 23, 0.48);
+    background: var(--scrim);
     display: grid;
     place-items: center;
     z-index: 50;
@@ -787,8 +802,9 @@
     position: relative;
     width: 100%;
     background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: 14px;
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+    box-shadow: var(--shadow-lg);
     animation: popIn 0.2s ease both;
     display: flex;
     flex-direction: column;
@@ -804,21 +820,21 @@
   }
   .modal-title {
     font-size: 28px;
-    line-height: 1;
+    line-height: 1.2;
     font-weight: 700;
     letter-spacing: -0.3px;
   }
   .modal-sub {
-    margin-top: 12px;
+    margin-top: 10px;
     font-size: 17px;
-    line-height: 1.35;
+    line-height: 1.4;
     color: var(--ink);
   }
   .review-lines {
     margin-top: 24px;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 16px;
     overflow-y: auto;
     min-height: 0;
   }
@@ -830,7 +846,7 @@
   }
   .line-name {
     font-size: 18px;
-    line-height: 1;
+    line-height: 1.35;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -838,7 +854,7 @@
   }
   .line-price {
     font-size: 18px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 700;
     flex-shrink: 0;
   }
@@ -851,12 +867,12 @@
   }
   .modal-total-label {
     font-size: 20px;
-    line-height: 1;
+    line-height: 1.3;
     font-weight: 700;
   }
   .modal-total-value {
     font-size: 30px;
-    line-height: 1;
+    line-height: 1.2;
     font-weight: 700;
   }
   .modal-actions {
@@ -879,28 +895,28 @@
     .kiosk {
       --pad: 16px;
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
       align-content: stretch;
       gap: 14px;
       padding: var(--pad);
-      overflow-y: auto;
+      overflow: hidden;
     }
     .video {
-      /* Stacked layout scrolls, so the height cap does not apply here. */
       width: 100%;
+      height: 100%;
       --chip-floor: 44px;
     }
-    /* The aspect lock only matters for a live frame; give the idle prompt room. */
     .video:not(.live) {
-      min-height: 300px;
+      min-height: 0;
     }
     .kiosk-name {
       display: none;
     }
     /* The card is short on phones, so keep overlays off the product. */
     .mini-btn {
-      padding: 8px 12px;
-      font-size: 13px;
+      height: 32px;
+      padding: 0 12px;
+      font-size: 12.5px;
     }
     .mini-actions,
     .top-chip {

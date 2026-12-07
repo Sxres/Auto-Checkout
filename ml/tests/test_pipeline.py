@@ -237,3 +237,26 @@ def test_classes_reads_store_catalog_including_retired(store):
 
 def test_classes_falls_back_to_repo_without_store_catalog(store):
     assert classes(store) == {"0": "COKE-330", "1": "HEINZ-570", "2": "BJ-473", "3": "NUT-750"}
+
+
+def test_build_and_materialize_include_approved_review_scans(store, tmp_path):
+    train = add_capture(store, video(tmp_path / "a.mp4", 1), "HEINZ-570", "train")
+    annotate.annotate(store, train)
+
+    # Seed one approved review scan for COKE-330 (class_id 0)
+    img_path = tmp_path / "rev.jpg"
+    Image.new("RGB", (64, 48), (100, 120, 140)).save(img_path, format="JPEG")
+    store.put("review/approved/REV-0001.jpg", img_path.read_bytes())
+    store.put("review/approved/REV-0001.txt", b"0 0.500000 0.500000 0.300000 0.400000\n")
+    store.put("review/approved/REV-0001.json", json.dumps({"id": "REV-0001", "sku": "COKE-330"}).encode())
+
+    m = build(store, "20261206T220000Z")
+    assert m["reviews"] == ["REV-0001"]
+    assert m["counts"]["train"] == {"HEINZ-570": 3, "COKE-330": 1}
+
+    out = tmp_path / "yolo_rev"
+    materialize(store, "20261206T220000Z", out)
+    rev_label = out / "labels" / "train" / "review_REV-0001.txt"
+    rev_image = out / "images" / "train" / "review_REV-0001.jpg"
+    assert rev_label.is_file() and rev_image.is_file()
+    assert rev_label.read_text().strip() == "0 0.500000 0.500000 0.300000 0.400000"

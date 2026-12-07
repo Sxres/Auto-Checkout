@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import Icon from '../../lib/Icon.svelte'
   import PageHead from './PageHead.svelte'
-  import { app, go, startTraining, refreshTraining } from '../../lib/state.svelte.js'
+  import { app, go, startTraining, refreshTraining, refreshDataset } from '../../lib/state.svelte.js'
 
   const SEEDS = 3 // ml/scripts/retrain.py trains seeds 0, 1, 2
   const live = $derived(app.versions.find((v) => v.status === 'Live'))
@@ -14,7 +14,7 @@
   const canTrain = $derived(app.products.length > 0)
 
   const steps = [
-    { title: 'Choose your images', desc: 'Every ready product capture' },
+    { title: 'Choose your images', desc: 'Ready product captures and approved reviews' },
     { title: 'Train a new version', desc: 'Your current version stays live during training.' },
     { title: 'Test and publish', desc: 'Goes live only if it passes the swipe test.' },
   ]
@@ -25,7 +25,10 @@
     return result?.status === 'Live'
   }
 
-  onMount(refreshTraining)
+  onMount(() => {
+    refreshTraining()
+    refreshDataset()
+  })
 </script>
 
 <div class="page">
@@ -53,30 +56,32 @@
         </div>
 
         <div class="dataset">
-          <span class="dataset-label">
-            {#if running}TRAINING · SEED {run.seed == null ? 1 : run.seed + 1} OF {SEEDS}
-            {:else if run?.state === 'failed'}TRAINING FAILED
-            {:else if result}{result.status === 'Refused' ? 'REFUSED BY THE SWIPE TEST' : 'PUBLISHED'}
-            {:else}{canTrain ? 'DATASET READY' : 'DATASET EMPTY'}{/if}
-          </span>
-          <span class="dataset-value" title={result?.reasons.join('; ') || run?.log?.at(-1) || ''}>
-            {#if running}
-              {run.epoch ? `Epoch ${run.epoch} of up to ${run.epochs}` : run.version ? 'Preparing the dataset…' : 'Starting the training machine…'}
-            {:else if run?.state === 'failed'}
-              {run.log.at(-1) ?? 'See the training VM’s serial console.'}
-            {:else if result?.status === 'Refused'}
-              {result.v} · {result.rate} recognition · {result.reasons.join('; ')}
-            {:else if result}
-              {result.v} · {result.images} images · {result.rate} recognition
-            {:else}
-              {app.products.length} products
+          <div class="dataset-info">
+            <span class="dataset-label">
+              {#if running}TRAINING · SEED {run.seed == null ? 1 : run.seed + 1} OF {SEEDS}
+              {:else if run?.state === 'failed'}TRAINING FAILED
+              {:else if result}{result.status === 'Refused' ? 'REFUSED BY THE SWIPE TEST' : 'PUBLISHED'}
+              {:else}{canTrain ? 'DATASET READY' : 'DATASET EMPTY'}{/if}
+            </span>
+            <span class="dataset-value" title={result?.reasons.join('; ') || run?.log?.at(-1) || ''}>
+              {#if running}
+                {run.epoch ? `Epoch ${run.epoch} of up to ${run.epochs}` : run.version ? 'Preparing the dataset…' : 'Starting the training machine…'}
+              {:else if run?.state === 'failed'}
+                {run.log.at(-1) ?? 'See the training VM’s serial console.'}
+              {:else if result?.status === 'Refused'}
+                {result.v} · {result.rate} recognition · {result.reasons.join('; ')}
+              {:else if result}
+                {result.v} · {result.images} images · {result.rate} recognition
+              {:else}
+                {app.products.length} {app.products.length === 1 ? 'product' : 'products'}{app.dataset.scans > 0 ? ` · ${app.dataset.scans} reviewed ${app.dataset.scans === 1 ? 'scan' : 'scans'}` : ''}
+              {/if}
+            </span>
+            {#if result}
+              <div class="train-progress {result.status === 'Refused' ? 'refused' : 'done'}"></div>
+            {:else if running}
+              <div class="train-progress" style="transform: scaleX({progress})"></div>
             {/if}
-          </span>
-          {#if result}
-            <div class="train-progress {result.status === 'Refused' ? 'refused' : 'done'}"></div>
-          {:else if running}
-            <div class="train-progress" style="transform: scaleX({progress})"></div>
-          {/if}
+          </div>
           <button class="btn-red train-btn" disabled={running || !canTrain} onclick={startTraining}>
             {#if running}Training… {Math.round(progress * 100)}%{:else}{canTrain ? 'Start training' : 'Dataset empty'}{/if}
           </button>
@@ -125,24 +130,36 @@
     <div class="col-right">
       <!-- Current live version -->
       <div class="card live-card">
-        <span class="live-title">Current live version</span>
-        <span class="pill live-pill {live ? 'pill-green' : 'pill-gray'}">
-          {#if live}<span class="dot"></span>{/if}{live ? 'Live' : 'None'}
-        </span>
+        <div class="live-head">
+          <span class="live-title">Current live version</span>
+          <span class="pill live-pill {live ? 'pill-green' : 'pill-gray'}">
+            {#if live}<span class="dot"></span>{/if}{live ? 'Live' : 'None'}
+          </span>
+        </div>
         <span class="live-v tnum">{live?.v ?? '—'}</span>
-        <span class="live-row-label" style="top: 130px">Recognition rate</span>
-        <span class="live-row-value tnum" style="top: 129px">{live?.rate ?? '—'}</span>
-        <span class="live-row-label" style="top: 164px">Last trained</span>
-        <span class="live-row-value" style="top: 163px">{live?.created ?? '—'}</span>
-        <div class="divider live-divider"></div>
-        <span class="live-note">{live ? 'Your kiosk is using this version.' : 'A version goes live when it passes the swipe test.'}</span>
+        <div class="live-rows">
+          <div class="live-row">
+            <span class="live-row-label">Recognition rate</span>
+            <span class="live-row-value tnum">{live?.rate ?? '—'}</span>
+          </div>
+          <div class="live-row">
+            <span class="live-row-label">Last trained</span>
+            <span class="live-row-value">{live?.created ?? '—'}</span>
+          </div>
+        </div>
+        <div class="live-foot">
+          <div class="divider"></div>
+          <span class="live-note">{live ? 'Your kiosk is using this version.' : 'A version goes live when it passes the swipe test.'}</span>
+        </div>
       </div>
 
       <!-- Coverage tip -->
       <div class="card tip-card">
         <h2 class="tip-title">More images, better coverage</h2>
-        <span class="tip-icon"><Icon name="image" size={20} /></span>
-        <span class="tip-text">Add different angles and lighting.</span>
+        <div class="tip-row">
+          <span class="tip-icon"><Icon name="image" size={20} /></span>
+          <span class="tip-text">Add different angles and lighting.</span>
+        </div>
         <button
           class="btn-line tip-btn"
           onclick={() => {
@@ -159,58 +176,72 @@
 
 <style>
   .page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     animation: fadeIn 0.25s ease both;
   }
   .head-btn {
-    height: 42px;
-    padding: 0 20px;
+    height: 40px;
+    padding: 0 18px;
     font-size: 12px;
   }
 
   .grid {
+    flex: 1;
+    min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 376px;
-    gap: 24px;
-    align-items: start;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+    gap: clamp(14px, 2vw, 24px);
+    align-items: stretch;
   }
   .col-left,
   .col-right {
     display: flex;
     flex-direction: column;
+    gap: clamp(12px, 1.8vh, 20px);
     min-width: 0;
+    min-height: 0;
   }
 
   .prep-card {
-    min-height: 414px;
+    flex: 1.15;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 21px 24px 24px;
+    padding: clamp(14px, 2vh, 20px) 22px;
+    overflow: hidden;
   }
   .prep-title {
     font-size: 17px;
-    line-height: 1;
+    line-height: 1.25;
     font-weight: 700;
   }
   .prep-sub {
-    margin-top: 10px;
-    font-size: 11px;
-    line-height: 1;
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.35;
     color: var(--muted);
   }
   .steps {
-    margin-top: 11px;
+    flex: 1;
+    min-height: 0;
+    margin: clamp(8px, 1.4vh, 16px) 0;
     display: flex;
     flex-direction: column;
-    gap: 37px;
+    justify-content: space-evenly;
+    gap: clamp(8px, 1.4vh, 18px);
   }
   .step {
     display: flex;
     align-items: center;
-    gap: 19px;
+    gap: 16px;
   }
   .step-circle {
-    width: 38px;
-    height: 38px;
+    width: clamp(32px, 4.2vh, 38px);
+    height: clamp(32px, 4.2vh, 38px);
     flex-shrink: 0;
     border-radius: 50%;
     background: var(--chip);
@@ -229,58 +260,58 @@
   .step-text {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 5px;
     min-width: 0;
   }
   .step-title {
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.3;
     font-weight: 700;
   }
   .step-desc {
-    font-size: 11px;
-    line-height: 1.3;
+    font-size: 11.5px;
+    line-height: 1.35;
     color: var(--muted);
   }
   .dataset {
-    position: relative;
     margin-top: auto;
-    height: 82px;
     flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: clamp(12px, 1.6vh, 18px) 20px;
     background: var(--bg);
     border-radius: 10px;
   }
+  .dataset-info {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    flex: 1;
+  }
   .dataset-label {
-    position: absolute;
-    left: 21px;
-    top: 20px;
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.3;
     letter-spacing: 0.8px;
     font-weight: 600;
     color: var(--muted);
   }
   .dataset-value {
-    position: absolute;
-    left: 20px;
-    top: 43px;
     font-size: 14px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 700;
-    max-width: calc(100% - 240px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .train-progress {
-    position: absolute;
-    left: 20px;
-    top: 64px;
-    width: 260px;
+    width: 100%;
+    max-width: 260px;
     height: 3px;
-    max-width: min(260px, calc(100% - 240px));
     border-radius: 2px;
-    background: var(--red);
+    background: var(--accent);
     transform: scaleX(0);
     transform-origin: left center;
     transition: transform 0.15s linear;
@@ -294,159 +325,165 @@
     background: var(--amber);
   }
   .train-btn {
-    position: absolute;
-    right: 20px;
-    top: 20px;
-    width: 188px;
-    height: 42px;
+    width: 176px;
+    height: clamp(36px, 4.6vh, 42px);
     font-size: 13px;
+    flex-shrink: 0;
   }
 
   .live-card {
-    position: relative;
-    height: 238px;
+    display: flex;
+    flex-direction: column;
+    padding: clamp(14px, 2vh, 20px) 22px;
+    gap: clamp(12px, 1.8vh, 18px);
+  }
+  .live-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
   }
   .live-title {
-    position: absolute;
-    left: 25px;
-    top: 21px;
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.3;
     font-weight: 700;
   }
   .live-pill {
-    position: absolute;
-    right: 24px;
-    top: 24px;
-    height: 26px;
-    padding: 0 16px;
+    height: 24px;
+    padding: 0 14px;
     font-size: 11px;
   }
   .live-v {
-    position: absolute;
-    left: 24px;
-    top: 70px;
-    font-size: 24px;
-    line-height: 1;
+    font-size: clamp(20px, 2.4vh, 24px);
+    line-height: 1.25;
     font-weight: 700;
     letter-spacing: -0.3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .live-rows {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(8px, 1.4vh, 14px);
+  }
+  .live-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
   }
   .live-row-label {
-    position: absolute;
-    left: 24px;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--muted);
   }
   .live-row-value {
-    position: absolute;
-    right: 24px;
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 700;
   }
-  .live-divider {
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    top: 195px;
+  .live-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .live-note {
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    top: 211px;
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.4;
     color: var(--muted);
   }
 
   .tip-card {
-    position: relative;
-    height: 152px;
-    margin-top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(10px, 1.5vh, 14px);
+    padding: clamp(14px, 2vh, 20px) 22px;
   }
   .tip-title {
-    position: absolute;
-    left: 25px;
-    top: 21px;
-    font-size: 17px;
-    line-height: 1;
+    font-size: 16px;
+    line-height: 1.25;
     font-weight: 700;
   }
+  .tip-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
   .tip-icon {
-    position: absolute;
-    left: 26px;
-    top: 62px;
     display: flex;
     color: var(--green);
+    flex-shrink: 0;
   }
   .tip-text {
-    position: absolute;
-    left: 62px;
-    right: 24px;
-    top: 65px;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     color: var(--ink);
   }
   .tip-btn {
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    top: 94px;
-    height: 36px;
+    width: 100%;
+    height: clamp(34px, 4.2vh, 38px);
     font-size: 13px;
   }
 
   .history-card {
-    min-height: 250px;
-    margin-top: 24px;
+    flex: 0.85;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 21px 24px 14px;
+    padding: clamp(14px, 1.8vh, 18px) 22px 12px;
+    overflow: hidden;
   }
   .history-head {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 16px;
+    flex-shrink: 0;
   }
   .history-title {
-    font-size: 17px;
-    line-height: 1;
+    font-size: 16px;
+    line-height: 1.25;
     font-weight: 700;
   }
   .history-count {
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     color: var(--muted);
   }
   .table {
-    margin-top: 26px;
+    margin-top: clamp(10px, 1.4vh, 18px);
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .trow {
     display: grid;
     grid-template-columns: 1fr 1.05fr 1.05fr 0.95fr 110px;
     align-items: center;
     gap: 12px;
-    height: 44px;
+    flex: 1;
+    min-height: 32px;
+    max-height: 44px;
   }
   .trow + .trow {
     border-top: 1px solid var(--border);
   }
   .thead {
-    height: 30px;
+    flex: 0 0 auto;
+    min-height: 0;
+    height: 28px;
     border-bottom: 1px solid var(--border);
   }
   .th {
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.3;
     color: var(--muted);
   }
   .hist-cell {
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -458,23 +495,24 @@
   }
   .hist-pill {
     width: 100px;
-    height: 26px;
+    height: 24px;
     font-size: 11px;
     font-weight: 700;
   }
   .hist-more {
     margin-top: auto;
-    padding-top: 12px;
+    padding-top: 8px;
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.3;
     color: var(--muted);
+    flex-shrink: 0;
   }
   .history-empty {
     flex: 1;
-    padding: 28px 24px;
+    padding: 16px 24px;
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 860px) {
     .grid {
       grid-template-columns: 1fr;
     }
@@ -487,27 +525,9 @@
     .trow > :nth-child(4) {
       display: none;
     }
-    .dataset-value {
-      max-width: calc(100% - 40px);
-    }
-    .train-btn {
-      position: static;
-      margin: 0;
-    }
     .dataset {
-      height: auto;
-      padding: 20px;
-      display: flex;
       flex-direction: column;
-      gap: 12px;
-    }
-    .dataset-label,
-    .dataset-value {
-      position: static;
-    }
-    .train-progress {
-      position: static;
-      max-width: 100%;
+      align-items: stretch;
     }
     .train-btn {
       width: 100%;
