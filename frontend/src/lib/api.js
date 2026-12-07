@@ -4,6 +4,7 @@
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 const CAPTURE_URL = import.meta.env.VITE_CAPTURE_API_URL
+const MONITOR_URL = CAPTURE_URL ?? API_URL
 
 export class RecognizeError extends Error {
   constructor(code, message) {
@@ -43,9 +44,85 @@ async function productRequest(method, path, body) {
 export const addProduct = (product) => productRequest('POST', '/products', product)
 export const editProduct = (sku, changes) => productRequest('PATCH', `/products/${encodeURIComponent(sku)}`, changes)
 
+export function reviewFrameUrl(frameId, { width } = {}) {
+  if (!frameId) return null
+  const base = `${MONITOR_URL}/review/frames/${encodeURIComponent(frameId)}`
+  return width ? `${base}?w=${Math.round(width)}` : base
+}
+
+function reviewRow(item) {
+  return {
+    ...item,
+    time: formatTime(item.at) ?? 'Just now',
+    imageUrl: reviewFrameUrl(item.frameId),
+    thumbUrl: reviewFrameUrl(item.frameId, { width: 160 }),
+  }
+}
+
 export async function fetchReviewQueue() {
-  // [{ id, capture, label, suggested, match, time, art }]
-  return []
+  // { items: [{ id, capture, frameId, label, suggested, suggestedSku, match, time, art, box, reason, imageUrl, thumbUrl }], correctedToday, approvedTotal }
+  try {
+    const tzOffset = new Date().getTimezoneOffset()
+    const data = await getJson(`${MONITOR_URL}/review?tzOffset=${encodeURIComponent(tzOffset)}`)
+    return {
+      items: (data.items ?? []).map(reviewRow),
+      correctedToday: data.correctedToday ?? 0,
+      approvedTotal: data.approvedTotal ?? 0,
+    }
+  } catch {
+    return { items: [], correctedToday: 0, approvedTotal: 0 }
+  }
+}
+
+export async function submitReviewScan(frame, meta = {}) {
+  if (!frame) return null
+  try {
+    const body = new FormData()
+    body.append('file', frame, 'frame.jpg')
+    body.append('suggested_sku', String(meta.suggestedSku ?? ''))
+    body.append('suggested_name', String(meta.suggestedName ?? ''))
+    body.append('confidence', String(meta.confidence ?? 0))
+    body.append('x', String(meta.box?.x ?? 0))
+    body.append('y', String(meta.box?.y ?? 0))
+    body.append('w', String(meta.box?.w ?? 0))
+    body.append('h', String(meta.box?.h ?? 0))
+    body.append('reason', String(meta.reason ?? 'low_confidence'))
+    body.append('kiosk_id', String(meta.kioskId ?? ''))
+    body.append('kiosk_name', String(meta.kioskName ?? 'Kiosk 01'))
+    const response = await fetch(`${MONITOR_URL}/review`, {
+      method: 'POST',
+      body,
+      signal: timeout(8000),
+    })
+    if (!response.ok) return null
+    return reviewRow(await response.json())
+  } catch {
+    return null
+  }
+}
+
+export async function resolveReviewItem(id, { action = 'approve', sku = null, useForTraining = true } = {}) {
+  const tzOffset = new Date().getTimezoneOffset()
+  let response
+  try {
+    response = await fetch(
+      `${MONITOR_URL}/review/${encodeURIComponent(id)}/resolve?tzOffset=${encodeURIComponent(tzOffset)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, sku, useForTraining }),
+        signal: timeout(8000),
+      },
+    )
+  } catch {
+    throw new RecognizeError('network', 'Could not reach the review service.')
+  }
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = payload?.detail
+    throw new RecognizeError(detail?.code ?? 'unknown', detail?.message ?? 'Could not save review.')
+  }
+  return payload
 }
 
 function versionRow(r) {
@@ -97,25 +174,91 @@ export const startRetrain = () => retrainRequest('POST')
 export const fetchRetrain = () => retrainRequest('GET')
 
 export async function fetchDataset() {
-  // { scans } — reviewed scans available as training data
-  return { scans: 0 }
+  // { scans, bySku } — approved review scans available as training data
+  try {
+    const data = await getJson(`${MONITOR_URL}/dataset`)
+    return { scans: data.scans ?? 0, bySku: data.bySku ?? {} }
+  } catch {
+    return { scans: 0, bySku: {} }
+  }
+}
+
+const EMPTY_UPTIME = {
+  uptimePct: null,
+  avgLatencyMs: null,
+  labels: [],
+  values: [],
+  latencies: [],
+  strip: [],
+}
+
+const EMPTY_OVERVIEW = {
+  checkoutsToday: 0,
+  revenueToday: 0,
+  itemsToday: 0,
+  recognitionRate: null,
+  recognitionSource: null,
+  avgCheckoutSeconds: null,
+  correctedToday: 0,
+  chart: { labels: [], heights: [], revenues: [], items: [] },
+  uptime: EMPTY_UPTIME,
+  checkouts: [],
+}
+
+function formatCheckoutTime(epochS) {
+  if (epochS == null) return '—'
+  const d = new Date(epochS * 1000)
+  const now = new Date()
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  if (sameDay) return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 export async function fetchOverview() {
-  return {
-    checkoutsToday: 0,
-    recognitionRate: null, // e.g. '96.8%' once measured
-    avgCheckoutSeconds: null,
-    correctedToday: 0,
-    chart: { labels: [], heights: [] }, // one height per time bucket
-    checkouts: [], // [{ id, time, items, duration, status }]
+  try {
+    const tzOffset = new Date().getTimezoneOffset()
+    const data = await getJson(`${MONITOR_URL}/overview?tzOffset=${encodeURIComponent(tzOffset)}`)
+    return {
+      ...EMPTY_OVERVIEW,
+      ...data,
+      chart: {
+        labels: data.chart?.labels ?? [],
+        heights: data.chart?.heights ?? [],
+        revenues: data.chart?.revenues ?? [],
+        items: data.chart?.items ?? [],
+      },
+      uptime: {
+        ...EMPTY_UPTIME,
+        ...(data.uptime ?? {}),
+      },
+      checkouts: (data.checkouts ?? []).map((c) => ({ ...c, time: formatCheckoutTime(c.at) })),
+    }
+  } catch {
+    return EMPTY_OVERVIEW
+  }
+}
+
+export async function recordCheckout(checkout) {
+  try {
+    const response = await fetch(`${MONITOR_URL}/checkouts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(checkout),
+      signal: timeout(5000),
+    })
+    if (!response.ok) return null
+    return response.json()
+  } catch {
+    return null
   }
 }
 
 // Monitoring (#27). The always-on capture API owns heartbeats, failures and alerts; without it (local dev)
 // the one local API does. The recognition service's numbers reach the capture API as a snapshot it
 // publishes to the bucket; the kiosk laptop can also read them live from VITE_API_URL.
-const MONITOR_URL = CAPTURE_URL ?? API_URL
 
 const timeout = (ms) => (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined)
 

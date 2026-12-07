@@ -2,8 +2,10 @@
   import Icon from '../../lib/Icon.svelte'
   import Toggle from '../../lib/Toggle.svelte'
   import Modal from '../../lib/Modal.svelte'
+  import Select from '../../lib/Select.svelte'
   import PageHead from './PageHead.svelte'
-  import { app, persist, toast, startCheckout } from '../../lib/state.svelte.js'
+  import { THEMES } from '../../lib/themes.js'
+  import { app, persist, toast, startCheckout, setTheme } from '../../lib/state.svelte.js'
 
   let pinOpen = $state(false)
   let newPin = $state('')
@@ -15,6 +17,12 @@
   const qualities = ['1080p · 30 fps', '1080p · 60 fps', '720p · 30 fps']
   const retentions = ['7 days', '14 days', '30 days', '90 days']
   const lockOptions = ['1 minute', '5 minutes', '15 minutes', '30 minutes']
+  const themeOptions = THEMES.map((t) => ({
+    value: t.id,
+    label: t.name,
+    meta: t.mode === 'dark' ? 'Dark' : 'Light',
+    swatches: t.swatches,
+  }))
 
   const connRows = $derived([
     {
@@ -64,19 +72,13 @@
           <div class="field-group">
             <label class="field-label" for="camera-source">Camera source</label>
             <div class="select-wrap">
-              <select id="camera-source" class="field select" bind:value={app.settings.cameraSource}>
-                {#each cameras as c}<option>{c}</option>{/each}
-              </select>
-              <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+              <Select id="camera-source" bind:value={app.settings.cameraSource} options={cameras} ariaLabel="Camera source" />
             </div>
           </div>
           <div class="field-group">
             <label class="field-label" for="capture-quality">Capture quality</label>
             <div class="select-wrap">
-              <select id="capture-quality" class="field select" bind:value={app.settings.quality}>
-                {#each qualities as q}<option>{q}</option>{/each}
-              </select>
-              <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+              <Select id="capture-quality" bind:value={app.settings.quality} options={qualities} ariaLabel="Capture quality" />
             </div>
           </div>
           <div class="toggle-group">
@@ -120,10 +122,7 @@
         <div class="access-row lock-row">
           <span class="toggle-title">Lock console after inactivity</span>
           <div class="select-wrap lock-select">
-            <select class="field select small-select" bind:value={app.settings.lockAfter} aria-label="Lock console after inactivity">
-              {#each lockOptions as l}<option>{l}</option>{/each}
-            </select>
-            <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+            <Select bind:value={app.settings.lockAfter} options={lockOptions} compact align="right" ariaLabel="Lock console after inactivity" />
           </div>
         </div>
       </div>
@@ -152,10 +151,22 @@
         <span class="small-title">Saved scans</span>
         <label class="field-label scans-label" for="retention">Keep reviewed images for</label>
         <div class="select-wrap scans-select">
-          <select id="retention" class="field select" bind:value={app.settings.retention}>
-            {#each retentions as r}<option>{r}</option>{/each}
-          </select>
-          <span class="select-chev"><Icon name="chevronDown" size={15} /></span>
+          <Select id="retention" bind:value={app.settings.retention} options={retentions} ariaLabel="Keep reviewed images for" />
+        </div>
+      </div>
+
+      <!-- Appearance -->
+      <div class="card appearance-card">
+        <span class="small-title">Appearance</span>
+        <label class="field-label scans-label" for="theme-select">Workspace &amp; kiosk theme</label>
+        <div class="select-wrap">
+          <Select
+            id="theme-select"
+            value={app.theme}
+            options={themeOptions}
+            ariaLabel="Workspace and kiosk theme"
+            onchange={(id) => setTheme(id)}
+          />
         </div>
       </div>
 
@@ -211,120 +222,108 @@
 
 <style>
   .page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     animation: fadeIn 0.25s ease both;
   }
   .head-btn {
-    height: 42px;
-    padding: 0 20px;
+    height: 40px;
+    padding: 0 18px;
     font-size: 12px;
   }
 
   .grid {
+    flex: 1;
+    min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 376px;
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+    gap: clamp(14px, 2vw, 22px);
     align-items: start;
+    overflow-y: auto;
+    padding-bottom: 4px;
   }
   .col-left,
   .col-right {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: clamp(10px, 1.5vh, 18px);
     min-width: 0;
+    min-height: 0;
   }
 
   .card-title {
-    font-size: 17px;
-    line-height: 1;
+    font-size: 16px;
+    line-height: 1.25;
     font-weight: 700;
   }
   .small-title {
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.3;
     font-weight: 700;
   }
   .field-label {
     display: block;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--muted);
-    margin-bottom: 7px;
+    margin-bottom: 6px;
   }
   .bold-input {
     width: 100%;
-    height: 44px;
+    height: clamp(36px, 4.4vh, 42px);
     font-size: 13px;
     font-weight: 700;
   }
   .select-wrap {
     position: relative;
-    height: 44px;
-  }
-  .select {
-    width: 100%;
-    height: 100%;
-    appearance: none;
-    padding-right: 36px;
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 700;
-  }
-  .small-select {
-    font-size: 12px;
-  }
-  .select-chev {
-    position: absolute;
-    right: 12px;
-    top: 15px;
-    display: flex;
-    color: var(--muted);
-    pointer-events: none;
+    height: clamp(36px, 4.4vh, 42px);
   }
   .toggle-title {
     font-size: 13px;
-    line-height: 1.3;
+    line-height: 1.35;
     font-weight: 700;
   }
   .toggle-desc {
-    font-size: 11px;
-    line-height: 1.3;
+    font-size: 11.5px;
+    line-height: 1.35;
     color: var(--muted);
   }
   .pref-text {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
     min-width: 0;
   }
 
   .camera-card {
-    min-height: 260px;
-    padding: 21px 24px 24px;
+    padding: clamp(12px, 1.6vh, 18px) 22px;
   }
   .cam-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px 24px;
-    margin-top: 33px;
+    gap: clamp(10px, 1.4vh, 16px) 20px;
+    margin-top: clamp(12px, 1.6vh, 20px);
   }
   .toggle-group {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
+    gap: 14px;
   }
 
   .connection-card {
-    height: 246px;
     display: flex;
     flex-direction: column;
-    padding: 21px 24px 24px;
+    padding: clamp(12px, 1.6vh, 18px) 22px;
   }
   .conn-rows {
     display: flex;
     flex-direction: column;
-    gap: 28px;
-    margin-top: 36px;
+    gap: clamp(10px, 1.6vh, 18px);
+    margin: clamp(12px, 1.8vh, 22px) 0;
   }
   .conn-row {
     display: flex;
@@ -340,51 +339,48 @@
   }
   .conn-label {
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--muted);
   }
   .conn-value {
     margin-left: auto;
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 700;
   }
   .conn-btn {
-    margin-top: auto;
     width: 100%;
-    height: 34px;
+    height: clamp(32px, 4vh, 36px);
     font-size: 13px;
   }
 
   .prefs-card {
-    min-height: 182px;
-    padding: 21px 24px 24px;
+    padding: clamp(12px, 1.6vh, 18px) 22px;
   }
   .pref-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    margin-top: 22px;
+    margin-top: clamp(10px, 1.4vh, 16px);
   }
   .pref-row.second {
-    margin-top: 21px;
+    margin-top: clamp(10px, 1.4vh, 16px);
   }
   .prefs-divider {
-    margin-top: 16px;
+    margin-top: clamp(10px, 1.4vh, 14px);
   }
 
-  .scans-card {
-    min-height: 178px;
-    padding: 21px 24px 24px;
+  .scans-card,
+  .appearance-card {
+    padding: clamp(12px, 1.6vh, 18px) 22px;
   }
   .scans-label {
-    margin-top: 38px;
+    margin-top: clamp(10px, 1.4vh, 16px);
   }
 
   .access-card {
-    min-height: 198px;
-    padding: 21px 24px 24px;
+    padding: clamp(12px, 1.6vh, 18px) 22px;
   }
   .access-row {
     display: flex;
@@ -393,48 +389,47 @@
     gap: 16px;
   }
   .pin-row {
-    margin-top: 16px;
+    margin-top: clamp(10px, 1.4vh, 14px);
   }
   .pin-info {
     display: flex;
     flex-direction: column;
-    gap: 11px;
+    gap: 6px;
   }
   .pin-dots {
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.3;
     letter-spacing: 2px;
     color: var(--muted);
   }
   .change-btn {
-    width: 162px;
-    height: 38px;
+    width: 152px;
+    height: clamp(32px, 4vh, 38px);
     font-size: 13px;
     flex-shrink: 0;
   }
   .access-divider {
-    margin-top: 18px;
+    margin-top: clamp(10px, 1.4vh, 14px);
   }
   .lock-row {
-    margin-top: 16px;
+    margin-top: clamp(10px, 1.4vh, 14px);
     flex-wrap: wrap;
   }
   .lock-select {
-    width: 162px;
+    width: 152px;
     flex-shrink: 0;
   }
 
   .note-card {
-    min-height: 136px;
     background: var(--chip);
     border-radius: 14px;
-    padding: 22px 24px;
+    padding: clamp(12px, 1.6vh, 18px) 22px;
   }
   .note-head {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-bottom: 16px;
+    margin-bottom: clamp(8px, 1.2vh, 12px);
   }
   .note-icon {
     display: flex;
@@ -442,7 +437,7 @@
   }
   .note-title {
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.3;
     font-weight: 700;
   }
   .note-line {
@@ -474,7 +469,8 @@
   }
   .pin-error {
     font-size: 12px;
-    color: var(--red);
+    line-height: 1.35;
+    color: var(--danger);
     margin-top: -6px;
   }
   .modal-btn {
@@ -483,7 +479,7 @@
     font-size: 13px;
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 860px) {
     .grid {
       grid-template-columns: 1fr;
     }

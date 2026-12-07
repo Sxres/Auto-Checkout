@@ -24,7 +24,7 @@
     flex-shrink: 0;
   }
   .toggle.on {
-    background: var(--ink);
+    background: var(--toggle-on);
   }
   .knob {
     position: absolute;
@@ -34,9 +34,10 @@
     height: 16px;
     border-radius: 50%;
     background: var(--surface);
-    transition: left 0.18s ease;
+    transition: left 0.18s ease, background-color 0.18s ease;
   }
   .toggle.on .knob {
     left: 20px;
+    background: var(--toggle-knob);
   }
 </style>

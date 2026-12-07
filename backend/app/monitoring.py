@@ -282,6 +282,17 @@ def evaluate(store: Store, now: float | None = None) -> dict:
         return doc["alerts"]
 
     alerts = _update(store, ALERTS, {"alerts": [], "silenced": []}, change)
+    if kiosk is not None:
+        from .overview import record_health_sample
+
+        record_health_sample(
+            store,
+            online=bool(kiosk["online"]),
+            camera=bool(kiosk["cameraConnected"]),
+            api_ms=ctx["api"].get("latencyMs"),
+            model_ms=ctx["model"].get("latencyMs"),
+            now=now,
+        )
     # Model card: "Needs attention" also when its own thresholds are breached.
     model = ctx["model"]
     if model["status"] == "ready" and any(results[r][0] for r in ("model_latency", "low_confidence")):

@@ -50,28 +50,32 @@
     align-items: center;
     gap: 14px;
     padding: 12px 16px;
-    background: var(--dark);
-    color: var(--surface);
+    background: var(--toast-bg);
+    color: var(--toast-ink);
+    border: 1px solid var(--toast-border);
     border-radius: 10px;
     font-size: 13px;
+    line-height: 1.35;
     font-weight: 500;
-    box-shadow: 0 8px 24px rgba(23, 23, 23, 0.28);
+    box-shadow: var(--shadow-md);
     z-index: 200;
     animation: fadeUp 0.22s ease both;
   }
   .toast-action {
-    color: var(--white);
+    color: var(--accent);
     font-weight: 700;
     font-size: 13px;
+    line-height: 1.35;
     text-decoration: underline;
     text-underline-offset: 3px;
   }
   .toast-close {
     display: inline-flex;
-    color: var(--bg);
-    opacity: 0.8;
+    color: var(--toast-muted);
+    opacity: 0.85;
   }
   .toast-close:hover {
+    color: var(--toast-ink);
     opacity: 1;
   }
 </style>

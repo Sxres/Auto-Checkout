@@ -1,33 +1,112 @@
 <script>
   import Icon from '../../lib/Icon.svelte'
   import ProductArt from '../../lib/ProductArt.svelte'
+  import Select from '../../lib/Select.svelte'
   import PageHead from './PageHead.svelte'
-  import { app, go, toast } from '../../lib/state.svelte.js'
+  import { app, go, resolveReview, toast } from '../../lib/state.svelte.js'
 
   let page = $state(0)
-  let newest = $state(true)
+  let sortOrder = $state('Newest first')
   let selectedId = $state(app.review[0]?.id ?? null)
-  let choice = $state('')
+  let choiceSku = $state('')
+  let saving = $state(false)
+  let brokenThumbs = $state({})
+  let detailBroken = $state(false)
+  let rowsEl = $state()
+  let rowsHeight = $state(0)
 
-  const sorted = $derived(newest ? app.review : [...app.review].reverse())
-  const pages = $derived(Math.max(1, Math.ceil(sorted.length / 5)))
-  const visible = $derived(sorted.slice(page * 5, page * 5 + 5))
+  const REASON_LABELS = {
+    low_confidence: 'Low confidence',
+    ambiguous: 'Split scan',
+    removed_at_kiosk: 'Removed at kiosk',
+    manual: 'Flagged',
+  }
+
+  const sortOptions = ['Newest first', 'Oldest first']
+  const activeProducts = $derived(app.products.filter((p) => !p.retired))
+  const productOptions = $derived(
+    activeProducts.map((p) => ({ value: p.sku, label: p.name, meta: p.sku })),
+  )
+
+  $effect(() => {
+    if (!rowsEl) return
+    const measure = () => {
+      rowsHeight = rowsEl.clientHeight
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(rowsEl)
+    return () => ro.disconnect()
+  })
+
+  const ROW_GAP = 8
+  const MIN_ITEM_H = 66
+  const pageSize = $derived(
+    rowsHeight > 0 ? Math.max(3, Math.floor((rowsHeight + ROW_GAP) / (MIN_ITEM_H + ROW_GAP))) : 5,
+  )
+  const itemRowH = $derived(
+    rowsHeight > 0
+      ? Math.min(80, Math.max(MIN_ITEM_H, Math.floor((rowsHeight - ROW_GAP * (pageSize - 1)) / pageSize)))
+      : 72,
+  )
+
+  const sorted = $derived(sortOrder === 'Newest first' ? app.review : [...app.review].reverse())
+  const pages = $derived(Math.max(1, Math.ceil(sorted.length / pageSize)))
+  const visible = $derived(sorted.slice(page * pageSize, page * pageSize + pageSize))
   const selected = $derived(app.review.find((r) => r.id === selectedId) ?? app.review[0] ?? null)
+  const hasBox = $derived(!!(selected?.box && selected.box.w > 0 && selected.box.h > 0))
+  const isConfirmingSuggested = $derived(
+    !!(selected?.suggestedSku && choiceSku && choiceSku === selected.suggestedSku),
+  )
 
   $effect(() => {
     if (page >= pages) page = pages - 1
   })
   $effect(() => {
-    choice = selected?.label ?? ''
+    const id = selected?.id ?? null
+    detailBroken = false
+    if (!id) {
+      choiceSku = ''
+      return
+    }
+    const suggested = selected.suggestedSku
+    if (suggested && activeProducts.some((p) => p.sku === suggested)) {
+      choiceSku = suggested
+    } else {
+      choiceSku = activeProducts[0]?.sku ?? ''
+    }
   })
 
-  function save() {
-    if (!selected) return
-    const name = choice
-    app.review = app.review.filter((r) => r.id !== selected.id)
-    app.correctedToday += 1
-    selectedId = app.review[0]?.id ?? null
-    toast(`Saved “${name}” correction for the next training run.`)
+  function reasonLabel(reason) {
+    return REASON_LABELS[reason] ?? 'Low confidence'
+  }
+
+  async function save() {
+    if (!selected || !choiceSku || saving) return
+    const target = selected
+    saving = true
+    try {
+      await resolveReview(target, { action: 'approve', sku: choiceSku })
+      selectedId = app.review[0]?.id ?? null
+    } catch (error) {
+      toast(error.message ?? 'Could not save correction.')
+    } finally {
+      saving = false
+    }
+  }
+
+  async function dismiss() {
+    if (!selected || saving) return
+    const target = selected
+    saving = true
+    try {
+      await resolveReview(target, { action: 'dismiss' })
+      selectedId = app.review[0]?.id ?? null
+    } catch (error) {
+      toast(error.message ?? 'Could not dismiss scan.')
+    } finally {
+      saving = false
+    }
   }
 </script>
 
@@ -46,30 +125,51 @@
         <Icon name="check" size={13} />
         {app.correctedToday} corrected today
       </span>
+      {#if app.dataset.scans > 0}
+        <span class="pill pill-gray ready-pill tnum">
+          <Icon name="refresh" size={12} />
+          {app.dataset.scans} ready for retraining
+        </span>
+      {/if}
     </div>
-    <button class="sort-btn" onclick={() => (newest = !newest)}>
-      {newest ? 'Newest first' : 'Oldest first'}
-      <Icon name="chevronDown" size={13} />
-    </button>
+    <div class="sort-wrap">
+      <Select bind:value={sortOrder} options={sortOptions} compact align="right" ariaLabel="Sort review queue" />
+    </div>
   </div>
 
   <div class="grid">
     <!-- Items list -->
     <div class="card list-card">
       <span class="card-title">Items to review</span>
-      <span class="list-sub">Select a scan to check its suggested product.</span>
+      <span class="list-sub">Select a scan to confirm, correct, or dismiss its detection.</span>
 
-      <div class="rows">
-        {#each visible as item}
+      <div class="rows" bind:this={rowsEl} style="--item-h: {itemRowH}px">
+        {#each visible as item (item.id)}
           <button
             class="row"
             class:selected={selected && item.id === selected.id}
             onclick={() => (selectedId = item.id)}
           >
-            <span class="thumb"><ProductArt kind={item.art} size={28} /></span>
-            <span class="row-name">{item.label}</span>
-            <span class="row-suggested">Suggested · {item.suggested}</span>
-            <span class="pill pill-amber match-pill tnum">{item.match.toFixed(1)}% match</span>
+            <span class="thumb">
+              {#if item.thumbUrl && !brokenThumbs[item.id]}
+                <img
+                  class="thumb-img"
+                  src={item.thumbUrl}
+                  alt=""
+                  loading="lazy"
+                  onerror={() => (brokenThumbs = { ...brokenThumbs, [item.id]: true })}
+                />
+              {:else}
+                <ProductArt kind={item.art ?? 'box'} size={26} />
+              {/if}
+            </span>
+            <span class="row-info">
+              <span class="row-name">{item.label}</span>
+              <span class="row-suggested">
+                {reasonLabel(item.reason)} · {item.time}
+              </span>
+            </span>
+            <span class="pill pill-amber match-pill tnum">{Number(item.match ?? 0).toFixed(1)}% match</span>
           </button>
         {/each}
 
@@ -77,14 +177,14 @@
           <div class="empty-state list-empty">
             <span class="icon-chip"><Icon name="inbox" size={18} /></span>
             <p class="empty-title">All caught up — no scans waiting for review.</p>
-            <p class="empty-sub">Low-confidence recognitions will land here for a human check.</p>
+            <p class="empty-sub">Low-confidence or removed kiosk scans will land here for a human check.</p>
           </div>
         {/if}
       </div>
 
       <div class="list-footer">
         <span class="footer-count tnum">Showing {visible.length} of {sorted.length} items</span>
-        {#if sorted.length > 5}
+        {#if sorted.length > pageSize}
           <button class="next-btn" onclick={() => (page = (page + 1) % pages)}>Next items</button>
         {/if}
       </div>
@@ -92,35 +192,80 @@
 
     <!-- Selected scan -->
     <div class="card detail-card">
-      <span class="card-title">Selected scan</span>
+      <div class="detail-head">
+        <span class="card-title">Selected scan</span>
+        {#if selected}
+          <span class="pill pill-amber reason-pill">{reasonLabel(selected.reason)}</span>
+        {/if}
+      </div>
       {#if selected}
-        <span class="detail-time">{selected.time} · {app.kioskName}</span>
+        <span class="detail-time">{selected.time} · {selected.kioskName ?? app.kioskName} · {selected.capture}</span>
 
         <div class="image-area">
-          <div class="capture-card">
-            <span class="capture-art"><ProductArt kind={selected.art} width={49} height={65} /></span>
-          </div>
-          <span class="capture-label">Capture {selected.capture}</span>
+          {#if selected.imageUrl && !detailBroken}
+            <div class="frame-stage">
+              <img
+                class="frame-img"
+                src={selected.imageUrl}
+                alt="Captured scan {selected.capture}"
+                onerror={() => (detailBroken = true)}
+              />
+              {#if hasBox}
+                <div
+                  class="frame-box"
+                  style="left: {selected.box.x}%; top: {selected.box.y}%; width: {selected.box.w}%; height: {selected.box.h}%"
+                >
+                  <span class="frame-box-tag tnum">{Number(selected.match ?? 0).toFixed(0)}%</span>
+                </div>
+              {/if}
+            </div>
+          {:else}
+            <div class="capture-card">
+              <ProductArt kind={selected.art ?? 'box'} width={44} height={58} />
+            </div>
+            <span class="capture-label">Capture {selected.capture}</span>
+          {/if}
         </div>
 
-        <span class="field-label suggested-label">Suggested product</span>
-        <span class="suggested-name">{selected.suggested}</span>
-        <span class="pill pill-amber detail-match tnum">{selected.match.toFixed(1)}% match</span>
+        <span class="field-label">Suggested product</span>
+        <div class="suggested-row">
+          <span class="suggested-name">{selected.suggested}</span>
+          <span class="pill pill-amber detail-match tnum">{Number(selected.match ?? 0).toFixed(1)}% match</span>
+        </div>
 
         <span class="field-label correct-label">Correct product</span>
         <div class="select-wrap">
-          <select class="field select" bind:value={choice} aria-label="Correct product">
-            {#each app.products as p}
-              <option value={p.name}>{p.name}</option>
-            {/each}
-          </select>
-          <span class="select-chev"><Icon name="chevronDown" size={16} /></span>
+          <Select
+            bind:value={choiceSku}
+            options={productOptions}
+            placeholder="No active products"
+            disabled={productOptions.length === 0 || saving}
+            ariaLabel="Correct product"
+          />
         </div>
 
-        <button class="btn-red save-btn" onclick={save}>Save correction</button>
+        <div class="action-row">
+          <button class="btn-red save-btn" disabled={!choiceSku || saving} onclick={save}>
+            {saving ? 'Saving…' : isConfirmingSuggested ? 'Confirm product' : 'Save correction'}
+          </button>
+          <button
+            class="btn-line dismiss-btn"
+            disabled={saving}
+            onclick={dismiss}
+            title="Remove false positive without adding to training data"
+          >
+            Dismiss
+          </button>
+        </div>
 
-        <span class="info-icon"><Icon name="info" size={15} /></span>
-        <span class="info-text">Saved corrections can be used in the next retraining run.</span>
+        <div class="info-row">
+          <span class="info-icon"><Icon name="info" size={15} /></span>
+          <span class="info-text">
+            {app.settings.useCorrections
+              ? 'Confirmed scans are queued in YOLO format for the next retraining run.'
+              : 'Training from corrections is turned off in Settings.'}
+          </span>
+        </div>
       {:else}
         <div class="empty-state detail-empty">
           <span class="icon-chip"><Icon name="scan" size={18} /></span>
@@ -133,11 +278,16 @@
 
 <style>
   .page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     animation: fadeIn 0.25s ease both;
   }
   .head-btn {
-    height: 42px;
-    padding: 0 20px;
+    height: 40px;
+    padding: 0 18px;
     font-size: 12px;
   }
 
@@ -147,81 +297,79 @@
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
-    margin-bottom: 23px;
+    margin-bottom: clamp(10px, 1.6vh, 18px);
+    flex-shrink: 0;
   }
   .pills {
     display: flex;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
   }
   .wait-pill,
-  .corrected-pill {
+  .corrected-pill,
+  .ready-pill {
     height: 26px;
     padding: 0 13px;
     font-size: 12px;
     gap: 6px;
   }
-  .sort-btn {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 12px;
-    line-height: 1;
-    color: var(--muted);
-  }
-  .sort-btn:hover {
-    color: var(--ink);
+  .sort-wrap {
+    width: 146px;
+    height: 34px;
   }
 
   .grid {
+    flex: 1;
+    min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 472px;
-    gap: 24px;
-    align-items: start;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+    gap: clamp(14px, 2vw, 24px);
+    align-items: stretch;
   }
 
   .card-title {
-    position: absolute;
-    left: 25px;
-    top: 19px;
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.3;
     font-weight: 700;
   }
 
   .list-card {
-    position: relative;
-    min-height: 640px;
+    height: 100%;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 19px 16px 24px;
+    padding: clamp(14px, 1.8vh, 19px) 16px clamp(12px, 1.6vh, 18px);
+    overflow: hidden;
   }
   .list-card .card-title {
-    position: static;
     margin-left: 9px;
   }
   .list-sub {
-    margin: 11px 0 0 9px;
-    font-size: 11px;
-    line-height: 1;
+    margin: 5px 0 0 9px;
+    font-size: 11.5px;
+    line-height: 1.35;
     color: var(--muted);
   }
   .rows {
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    margin-top: 24px;
+    gap: 8px;
+    margin-top: clamp(12px, 1.6vh, 18px);
   }
   .row {
-    position: relative;
     width: 100%;
-    height: 86px;
-    flex-shrink: 0;
+    flex: 0 0 auto;
+    height: var(--item-h, 72px);
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
     border-radius: 10px;
     background: var(--surface);
     text-align: left;
-    transition: background 0.15s ease;
+    transition: background-color 0.15s ease;
   }
   .row:hover:not(.selected) {
     background: var(--bg);
@@ -230,51 +378,55 @@
     background: var(--chip);
   }
   .thumb {
-    position: absolute;
-    left: 16px;
-    top: 17px;
-    width: 52px;
-    height: 52px;
+    width: clamp(44px, 5.4vh, 52px);
+    height: clamp(44px, 5.4vh, 52px);
+    flex-shrink: 0;
     border-radius: 8px;
     background: var(--chip);
+    border: 1px solid var(--border);
     color: var(--ink);
     display: flex;
     align-items: center;
     justify-content: center;
+    overflow: hidden;
+  }
+  .thumb-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
   }
   .row.selected .thumb {
     background: var(--surface);
   }
+  .row-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+  }
   .row-name {
-    position: absolute;
-    left: 84px;
-    top: 20px;
     font-size: 13px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 700;
     color: var(--ink);
-    max-width: calc(100% - 230px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .row-suggested {
-    position: absolute;
-    left: 84px;
-    top: 45px;
-    font-size: 11px;
-    line-height: 1;
+    font-size: 11.5px;
+    line-height: 1.35;
     color: var(--muted);
-    max-width: calc(100% - 230px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .match-pill {
-    position: absolute;
-    right: 18px;
-    top: 29px;
-    width: 120px;
+    flex-shrink: 0;
+    min-width: 96px;
+    padding: 0 11px;
     height: 26px;
     font-size: 11px;
   }
@@ -283,20 +435,22 @@
   }
   .list-footer {
     margin-top: auto;
-    padding: 16px 8px 0;
+    padding: clamp(10px, 1.4vh, 14px) 8px 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+    flex-shrink: 0;
   }
   .footer-count {
-    font-size: 11px;
-    line-height: 1;
+    font-size: 11.5px;
+    line-height: 1.35;
     color: var(--muted);
   }
   .next-btn {
-    font-size: 11px;
-    line-height: 1;
+    font-size: 11.5px;
+    line-height: 1.35;
+    font-weight: 600;
     color: var(--muted);
   }
   .next-btn:hover {
@@ -305,140 +459,186 @@
   }
 
   .detail-card {
-    position: relative;
-    height: 640px;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: clamp(14px, 1.8vh, 20px) 22px;
+    overflow: hidden;
+  }
+  .detail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .reason-pill {
+    height: 22px;
+    padding: 0 9px;
+    font-size: 10.5px;
   }
   .detail-time {
-    position: absolute;
-    left: 24px;
-    top: 49px;
+    margin-top: 5px;
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--muted);
+    flex-shrink: 0;
   }
   .image-area {
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    top: 82px;
-    height: 222px;
+    flex: 1;
+    min-height: 120px;
+    max-height: clamp(148px, 23vh, 230px);
+    margin-top: clamp(8px, 1.3vh, 16px);
+    padding: 10px;
     background: var(--bg);
-    border-radius: 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .frame-stage {
+    position: relative;
+    display: inline-flex;
+    min-height: 0;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 7px;
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+  }
+  .frame-img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+  .frame-box {
+    position: absolute;
+    border: 2px solid var(--accent);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+  }
+  .frame-box-tag {
+    position: absolute;
+    top: -1px;
+    left: -1px;
+    padding: 1px 6px;
+    border-radius: 4px 0 5px 0;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 10px;
+    line-height: 1.3;
+    font-weight: 700;
   }
   .capture-card {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    top: 32px;
-    width: 148px;
-    height: 158px;
+    flex: 1;
+    min-height: 0;
+    aspect-ratio: 148 / 158;
+    max-height: 146px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 8px;
-  }
-  .capture-art {
-    position: absolute;
-    left: 49px;
-    top: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     color: var(--ink);
   }
   .capture-label {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 195px;
-    text-align: center;
     font-size: 11px;
-    line-height: 1;
+    line-height: 1.3;
     letter-spacing: 0.5px;
     text-transform: uppercase;
     color: var(--muted);
+    flex-shrink: 0;
   }
   .field-label {
-    position: absolute;
-    left: 24px;
+    margin-top: clamp(10px, 1.5vh, 18px);
     font-size: 12px;
-    line-height: 1;
+    line-height: 1.35;
     color: var(--muted);
+    flex-shrink: 0;
   }
-  .suggested-label {
-    top: 325px;
+  .suggested-row {
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
   }
   .suggested-name {
-    position: absolute;
-    left: 25px;
-    top: 349px;
     font-size: 14px;
-    line-height: 1;
+    line-height: 1.35;
     font-weight: 700;
-    max-width: calc(100% - 170px);
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .detail-match {
-    position: absolute;
-    right: 24px;
-    top: 340px;
-    width: 116px;
+    flex-shrink: 0;
     height: 26px;
+    padding: 0 12px;
     font-size: 11px;
   }
   .correct-label {
-    top: 385px;
+    margin-top: clamp(10px, 1.4vh, 14px);
   }
   .select-wrap {
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    top: 406px;
-    height: 44px;
+    position: relative;
+    margin-top: 8px;
+    height: clamp(38px, 4.6vh, 44px);
+    flex-shrink: 0;
   }
-  .select {
-    width: 100%;
-    height: 100%;
-    appearance: none;
-    padding-right: 40px;
-    cursor: pointer;
-  }
-  .select-chev {
-    position: absolute;
-    right: 14px;
-    top: 14px;
+  .action-row {
+    margin-top: clamp(12px, 1.6vh, 18px);
     display: flex;
-    color: var(--muted);
-    pointer-events: none;
+    gap: 10px;
+    flex-shrink: 0;
   }
   .save-btn {
-    position: absolute;
-    left: 24px;
-    right: 24px;
-    top: 474px;
-    height: 46px;
+    flex: 1;
+    height: clamp(38px, 4.6vh, 44px);
     font-size: 13px;
   }
+  .dismiss-btn {
+    height: clamp(38px, 4.6vh, 44px);
+    padding: 0 16px;
+    font-size: 12.5px;
+    flex-shrink: 0;
+  }
+  .info-row {
+    margin-top: clamp(10px, 1.4vh, 16px);
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    flex-shrink: 0;
+  }
   .info-icon {
-    position: absolute;
-    left: 26px;
-    top: 545px;
     display: flex;
     color: var(--muted);
+    margin-top: 1px;
+    flex-shrink: 0;
   }
   .info-text {
-    position: absolute;
-    left: 54px;
-    right: 24px;
-    top: 547px;
     font-size: 11px;
-    line-height: 20px;
+    line-height: 1.45;
     color: var(--muted);
   }
   .detail-empty {
-    position: absolute;
-    inset: 60px 0 0;
+    flex: 1;
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 820px) {
     .grid {
       grid-template-columns: 1fr;
     }

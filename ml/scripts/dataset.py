@@ -48,8 +48,21 @@ def build(store: Store, version: str | None = None) -> dict:
         captures[m["kind"]].append(m["capture_id"])
         n = 1 if m["kind"] == "swipe" else m["frames"]["labelled"]
         counts[m["kind"]][m["sku"]] = counts[m["kind"]].get(m["sku"], 0) + n
+    reviews: list[str] = []
+    for key in store.keys("review/approved/"):
+        if not key.endswith(".json"):
+            continue
+        r = json.loads(store.get(key))
+        sku = r["sku"]
+        if sku not in names.values():
+            raise ValueError(f"Approved review {r['id']} has SKU {sku!r}, which is not in the catalog")
+        rid = r["id"]
+        if not (store.exists(f"review/approved/{rid}.jpg") and store.exists(f"review/approved/{rid}.txt")):
+            continue
+        reviews.append(rid)
+        counts["train"][sku] = counts["train"].get(sku, 0) + 1
     version = version or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    manifest = {"version": version, "classes": names, "captures": captures, "counts": counts}
+    manifest = {"version": version, "classes": names, "captures": captures, "reviews": reviews, "counts": counts}
     store.put(f"datasets/{version}/manifest.json", json.dumps(manifest, indent=2).encode())
     return manifest
 
@@ -80,11 +93,20 @@ def materialize(store: Store, version: str, out: Path, workers: int = WORKERS) -
             [raw] = store.keys(f"raw/{cid}/")
             store.download(raw, out / "swipes" / sku[cid] / f"{cid}{Path(raw).suffix}")
 
+        def review_frame(rid: str) -> None:
+            meta = json.loads(store.get(f"review/approved/{rid}.json"))
+            r_sku = meta["sku"]
+            stem = f"review_{rid}"
+            box = store.get(f"review/approved/{rid}.txt").decode().split()[1:]
+            (out / "labels" / "train" / f"{stem}.txt").write_text(f"{class_id[r_sku]} {' '.join(box)}\n")
+            store.download(f"review/approved/{rid}.jpg", out / "images" / "train" / f"{stem}.jpg")
+
         jobs = []
         for split in splits:
             keys = pool.map(lambda cid: store.keys(f"captures/{cid}/labels/"), m["captures"][split])
             jobs += [(split, cid, key) for cid, ks in zip(m["captures"][split], keys) for key in ks]
         list(pool.map(frame, jobs))
+        list(pool.map(review_frame, m.get("reviews", [])))
         list(pool.map(swipe, m["captures"]["swipe"]))
 
     names = "\n".join(f"  {i}: {sku}" for i, sku in m["classes"].items())

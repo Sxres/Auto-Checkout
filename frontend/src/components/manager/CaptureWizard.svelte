@@ -585,12 +585,13 @@
     background: var(--cam);
   }
   .cam-icon {
-    background: var(--dark2);
-    color: var(--white);
+    background: var(--cam-bub-bg);
+    color: var(--cam-ink);
   }
   .cam-msg {
-    color: var(--beige);
+    color: var(--cam-ink);
     font-size: 14px;
+    line-height: 1.4;
     max-width: 360px;
   }
   .cam-retry {
@@ -626,7 +627,7 @@
     letter-spacing: 0.04em;
   }
   .rec-dot {
-    color: var(--red);
+    color: var(--danger);
     animation: pulse 1.2s ease-in-out infinite;
   }
   .timer {
