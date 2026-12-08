@@ -2,11 +2,50 @@
 
 Barcode-free self-checkout kiosk for grocery stores, powered by computer vision.
 
-## Overview
+<p align="center">
+  <img src="autocheckout.gif" alt="Animated walkthrough of the Auto Vision Checkout app" width="800">
+</p>
 
-Shoppers place items on the checkout surface. The planned system uses YOLO11 to recognize items and builds a cart from the product catalog. Staff use the manager console to review uncertain detections, manage the catalog, and monitor the kiosk.
+Shoppers swipe groceries under a camera instead of scanning barcodes. YOLO11 watches the video
+stream and rings items up as they pass; scans it is not sure about go to a human review queue;
+approved corrections feed the next training run, which only goes live after passing an automated
+swipe test. Staff run the catalog, review queue, and kiosk health from a manager console.
+Payment is simulated — the point of the demo is the closed vision loop.
 
-The starter scaffold runs a Svelte kiosk screen and a FastAPI health endpoint. See the [planned architecture](docs/architecture.md) and the [design directory](docs/design/README.md).
+## How it works
+
+### 1. Swipe to scan
+
+The kiosk polls the webcam every 80 ms. Each frame's top detection adds confidence to that
+product, and the first product to clear the vote threshold is charged, so a fleeting false
+positive never rings up. Ambiguous swipes and items removed at the kiosk quietly capture a frame
+for review without interrupting checkout.
+
+![Kiosk recognizing a Nutella swipe, with two items and a running total in the basket](docs/screenshots/kiosk.png)
+
+### 2. Human review
+
+Low-confidence, ambiguous, and removed-at-kiosk scans land in the review queue. A manager
+confirms or corrects the product in one click; confirmed crops are stored in YOLO format and
+folded into the next training dataset.
+
+![Review queue with three flagged scans and the selected frame boxed for correction](docs/screenshots/manager-review.png)
+
+### 3. Quality-gated retraining
+
+Retraining runs three seeds on an on-demand GPU with motion-blur augmentation to match fast hand
+swipes. Candidate weights must replay recorded checkout clips using the exact same voting logic
+as the kiosk: regressions are refused, and passing models hot-swap with zero downtime.
+
+![Retraining page with the live model and a history of passed and refused versions](docs/screenshots/manager-retraining.png)
+
+### 4. Operate
+
+The overview tracks today's checkouts, revenue, recognition rate, and kiosk uptime. Monitoring
+watches API latency, model health, and alerts, and the catalog onboards new products from about
+a minute of phone video per item.
+
+![Manager overview with checkout chart, uptime history, and recent checkouts](docs/screenshots/manager-overview.png)
 
 ## Tech Stack
 
@@ -14,8 +53,8 @@ The starter scaffold runs a Svelte kiosk screen and a FastAPI health endpoint. S
 | --- | --- |
 | Frontend | Svelte and Vite |
 | Backend | FastAPI |
-| ML | YOLO11 and PyTorch (planned) |
-| Cloud | GCP — Cloud Run, Cloud Storage, Pub/Sub (capture API + annotator) |
+| ML | YOLO11 and PyTorch (Ultralytics) |
+| Cloud | GCP — Cloud Run, Cloud Storage, Pub/Sub (capture API + annotator), Compute Engine (recognition + training VMs) |
 
 ## Run Locally
 
@@ -54,6 +93,10 @@ cd frontend
 npm ci
 npm run dev
 ```
+
+The camera needs `localhost` or HTTPS. Until a manager PIN is set in Settings, any 6 digits open
+the manager console. Without a capture API the kiosk runs on in-browser demo data; point
+`VITE_CAPTURE_API_URL` (and `VITE_API_URL` for recognition) at a running API to use real captures.
 
 ## Deploy to GCP
 
@@ -97,8 +140,8 @@ for the capture contract and the annotation pipeline.
 
 | Path | Purpose |
 | --- | --- |
-| `docs/` | Architecture and a directory for design references |
-| `frontend/` | Svelte kiosk UI |
+| `docs/screenshots/` | Screenshots used in this README |
+| `frontend/` | Svelte kiosk UI and manager console |
 | `backend/app/` | FastAPI routes and checkout business logic |
 | `backend/inference/` | YOLO11 model loading and prediction |
 | `backend/tests/` | API and business logic tests |
@@ -122,10 +165,10 @@ npm run build
 
 - [x] Figma prototype
 - [x] Runnable repository scaffold
-- [ ] Baseline detection model and dataset
-- [ ] Cart, catalog, and checkout API
-- [ ] Customer and manager workflows
-- [ ] Cloud deployment
+- [x] Baseline detection model and dataset
+- [x] Cart, catalog, and checkout API
+- [x] Customer and manager workflows
+- [x] Cloud deployment
 - [ ] Payment integration
 
 ## License
