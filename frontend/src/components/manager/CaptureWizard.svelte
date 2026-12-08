@@ -12,7 +12,7 @@
     {
       kind: 'train', label: 'Turn video', duration: 30, demo: 'turn',
       title: 'Rotate the product slowly',
-      instruction: (name) => `Hold ${name} in one hand and turn it so every side faces the camera — top and bottom too.`,
+      instruction: (name) => `Hold ${name} in one hand and turn it so every side faces the camera, top and bottom too.`,
       hint: 'Keep it centred and well lit. About 30 seconds.',
     },
     {
@@ -206,7 +206,7 @@
     }
     if (mounted) startPolling()
     noteTimer = setTimeout(() => {
-      if (mounted && phase === 'upload') uploadNote = 'Annotation is taking longer than usual — still processing.'
+      if (mounted && phase === 'upload') uploadNote = 'Annotation is taking longer than usual, still processing.'
     }, 60000)
   }
 

@@ -1,4 +1,6 @@
 <script>
+  import { fade, fly, scale } from 'svelte/transition'
+  import { cubicOut } from 'svelte/easing'
   import Stage from './lib/Stage.svelte'
   import Icon from './lib/Icon.svelte'
   import Landing from './components/Landing.svelte'
@@ -12,17 +14,41 @@
 
 <Stage>
   {#if app.view === 'landing'}
-    <Landing />
+    <div
+      class="view-layer scrollable"
+      in:fade={{ duration: 240, easing: cubicOut }}
+      out:fade={{ duration: 170 }}
+    >
+      <Landing />
+    </div>
   {:else if app.view === 'manager'}
-    <Shell />
+    <div
+      class="view-layer"
+      in:fly={{ y: 14, duration: 280, easing: cubicOut }}
+      out:fade={{ duration: 170 }}
+    >
+      <Shell />
+    </div>
   {:else if app.view === 'kiosk'}
-    <Kiosk />
+    <div
+      class="view-layer"
+      in:scale={{ start: 0.985, duration: 280, easing: cubicOut }}
+      out:fade={{ duration: 170 }}
+    >
+      <Kiosk />
+    </div>
   {:else}
-    <Complete />
+    <div
+      class="view-layer"
+      in:scale={{ start: 0.96, duration: 300, easing: cubicOut }}
+      out:fade={{ duration: 170 }}
+    >
+      <Complete />
+    </div>
   {/if}
 
   {#if app.toast}
-    <div class="toast" role="status">
+    <div class="toast" role="status" in:fly={{ y: 12, duration: 200, easing: cubicOut }} out:fade={{ duration: 140 }}>
       <span>{app.toast.message}</span>
       {#if app.toast.action}
         <button
@@ -41,6 +67,24 @@
 </Stage>
 
 <style>
+  .view-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .view-layer.scrollable {
+    overflow-y: auto;
+    overflow-x: hidden;
+    scroll-behavior: smooth;
+    scroll-padding-top: 84px;
+    -webkit-overflow-scrolling: touch;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .view-layer.scrollable {
+      scroll-behavior: auto;
+    }
+  }
+
   .toast {
     position: absolute;
     left: 50%;
@@ -59,7 +103,6 @@
     font-weight: 500;
     box-shadow: var(--shadow-md);
     z-index: 200;
-    animation: fadeUp 0.22s ease both;
   }
   .toast-action {
     color: var(--accent);

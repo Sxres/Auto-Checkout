@@ -289,7 +289,7 @@
       captureProduct.photos += frames
       captureProduct.status = 'Ready'
     }
-    toast(`Recorded 7 clips for “${name}” — uploaded and annotated.`)
+    toast(`Recorded 7 clips for “${name}”, uploaded and annotated.`)
   }
 
   function openImages(sku) {

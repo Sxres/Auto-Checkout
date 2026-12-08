@@ -137,7 +137,7 @@
     // When the camera is off the overlay already explains what to do.
     if (cameraState !== 'live') return null
     if (app.phase === 'items') return `${count} item${count === 1 ? '' : 's'} in your basket. Swipe your next item.`
-    return 'Watching for items — swipe one across the camera.'
+    return 'Watching for items. Swipe one across the camera.'
   })
 
   $effect(() => {
@@ -208,8 +208,11 @@
     {/if}
 
     <div class="mini-actions">
+      <button class="mini-btn icon-only" onclick={() => go('landing')} aria-label="Back to home" title="Back to home">
+        <Icon name="home" size={15} />
+      </button>
       <button class="mini-btn" onclick={() => (app.modal = 'startover')}>Start over</button>
-      <button class="mini-btn" onclick={() => go('landing')}>Staff access</button>
+      <button class="mini-btn" onclick={() => go('landing', null, { openGate: true })}>Staff access</button>
       <ThemePicker variant="pill" align="left" />
     </div>
 
@@ -527,6 +530,11 @@
   .mini-btn:hover {
     background: var(--chip);
     border-color: var(--border-strong);
+  }
+  .mini-btn.icon-only {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
   }
 
   .side {

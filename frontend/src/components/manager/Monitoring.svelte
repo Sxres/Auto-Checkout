@@ -45,8 +45,8 @@
     if (alertPage >= alertPages) alertPage = alertPages - 1
   })
 
-  const ms = (n) => (n != null ? `${n} ms` : '—')
-  const pct = (n) => (n != null ? `${n}%` : '—')
+  const ms = (n) => (n != null ? `${n} ms` : '--')
+  const pct = (n) => (n != null ? `${n}%` : '--')
 
   const kioskBadge = $derived.by(() => {
     const k = mon?.kiosk
@@ -71,8 +71,8 @@
       badge: kioskBadge[0],
       tone: kioskBadge[1],
       rows: [
-        ['Camera connection', mon?.kiosk.online ? (mon.kiosk.cameraConnected ? 'Connected' : 'Not connected') : '—'],
-        ['Checkout failures (24h)', mon?.kiosk.failures24h ?? '—'],
+        ['Camera connection', mon?.kiosk.online ? (mon.kiosk.cameraConnected ? 'Connected' : 'Not connected') : '--'],
+        ['Checkout failures (24h)', mon?.kiosk.failures24h ?? '--'],
       ],
     },
     {

@@ -31,7 +31,7 @@
       ok: app.kioskStatus.cameraConnected,
     },
     { label: 'Kiosk', value: app.kioskStatus.online ? 'Ready' : 'Offline', ok: app.kioskStatus.online },
-    { label: 'Last check', value: app.kioskStatus.lastCheck ?? '—', ok: app.kioskStatus.lastCheck != null },
+    { label: 'Last check', value: app.kioskStatus.lastCheck ?? '--', ok: app.kioskStatus.lastCheck != null },
   ])
 
   function save() {
@@ -190,7 +190,7 @@
       <button class="btn-red modal-btn" disabled={!pinValid} onclick={savePin}>Save PIN</button>
     {/snippet}
     <p class="pin-note">
-      {app.pin ? 'Enter a new 6-digit PIN for this console.' : 'No PIN is set yet — any 6 digits unlock the console. Set one to lock it down.'}
+      {app.pin ? 'Enter a new 6-digit PIN for this console.' : 'No PIN is set yet, so any 6 digits unlock the console. Set one to lock it down.'}
     </p>
     <label class="form-label" for="new-pin">New PIN</label>
     <input

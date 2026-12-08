@@ -136,15 +136,15 @@
             {#if live}<span class="dot"></span>{/if}{live ? 'Live' : 'None'}
           </span>
         </div>
-        <span class="live-v tnum">{live?.v ?? '—'}</span>
+        <span class="live-v tnum">{live?.v ?? '--'}</span>
         <div class="live-rows">
           <div class="live-row">
             <span class="live-row-label">Recognition rate</span>
-            <span class="live-row-value tnum">{live?.rate ?? '—'}</span>
+            <span class="live-row-value tnum">{live?.rate ?? '--'}</span>
           </div>
           <div class="live-row">
             <span class="live-row-label">Last trained</span>
-            <span class="live-row-value">{live?.created ?? '—'}</span>
+            <span class="live-row-value">{live?.created ?? '--'}</span>
           </div>
         </div>
         <div class="live-foot">

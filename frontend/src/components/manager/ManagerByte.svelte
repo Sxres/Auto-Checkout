@@ -61,14 +61,14 @@
       const n = activeAlerts.length
       return {
         from: 'byte',
-        text: `Hey! I'm Byte. Heads up — there ${n === 1 ? 'is 1 active alert' : `are ${n} active alerts`} on ${app.kioskName}. Want a rundown or should we check Monitoring?`,
+        text: `Hey! I'm Byte. Heads up: there ${n === 1 ? 'is 1 active alert' : `are ${n} active alerts`} on ${app.kioskName}. Want a rundown or should we check Monitoring?`,
         action: { label: 'Open Monitoring', page: 'monitoring' },
       }
     }
     if (app.metrics.checkoutsToday > 0) {
       return {
         from: 'byte',
-        text: `Hey! I'm Byte. Looking smooth today — ${app.metrics.checkoutsToday} ${app.metrics.checkoutsToday === 1 ? 'checkout' : 'checkouts'} (${money(app.metrics.revenueToday)}) so far. What do you want to check?`,
+        text: `Hey! I'm Byte. Looking smooth today: ${app.metrics.checkoutsToday} ${app.metrics.checkoutsToday === 1 ? 'checkout' : 'checkouts'} (${money(app.metrics.revenueToday)}) so far. What do you want to check?`,
       }
     }
     return {
@@ -120,7 +120,7 @@
   function catalogReply() {
     const total = app.products.length
     const modelLine = liveModel
-      ? ` Live model: ${liveModel.v}${liveModel.rate && liveModel.rate !== '—' ? ` (${liveModel.rate} swipe recognition)` : ''}.`
+      ? ` Live model: ${liveModel.v}${liveModel.rate && liveModel.rate !== '--' ? ` (${liveModel.rate} swipe recognition)` : ''}.`
       : ' No model version is live yet.'
     if (total === 0) {
       return {
@@ -219,7 +219,7 @@
       }
     }
     return {
-      text: `I can give you today's sales summary, peak hours, uptime & alerts, recognition rate, or catalog readiness — try asking about one of those or tap a quick prompt below!`,
+      text: `I can give you today's sales summary, peak hours, uptime & alerts, recognition rate, or catalog readiness. Try asking about one of those or tap a quick prompt below!`,
     }
   }
 

@@ -4,7 +4,7 @@ Barcode-free self-checkout kiosk for grocery stores, powered by computer vision.
 
 ## Overview
 
-Shoppers place items on the checkout surface. The planned system uses YOLO26 to recognize items and builds a cart from the product catalog. Staff use the manager console to review uncertain detections, manage the catalog, and monitor the kiosk.
+Shoppers place items on the checkout surface. The planned system uses YOLO11 to recognize items and builds a cart from the product catalog. Staff use the manager console to review uncertain detections, manage the catalog, and monitor the kiosk.
 
 The starter scaffold runs a Svelte kiosk screen and a FastAPI health endpoint. See the [planned architecture](docs/architecture.md) and the [design directory](docs/design/README.md).
 
@@ -14,7 +14,7 @@ The starter scaffold runs a Svelte kiosk screen and a FastAPI health endpoint. S
 | --- | --- |
 | Frontend | Svelte and Vite |
 | Backend | FastAPI |
-| ML | YOLO26 and PyTorch (planned) |
+| ML | YOLO11 and PyTorch (planned) |
 | Cloud | GCP — Cloud Run, Cloud Storage, Pub/Sub (capture API + annotator) |
 
 ## Run Locally
@@ -100,7 +100,7 @@ for the capture contract and the annotation pipeline.
 | `docs/` | Architecture and a directory for design references |
 | `frontend/` | Svelte kiosk UI |
 | `backend/app/` | FastAPI routes and checkout business logic |
-| `backend/inference/` | YOLO26 model loading and prediction |
+| `backend/inference/` | YOLO11 model loading and prediction |
 | `backend/tests/` | API and business logic tests |
 | `ml/` | Training configurations, notebooks, and scripts |
 | `ml/data/` | Local dataset files, ignored by Git |

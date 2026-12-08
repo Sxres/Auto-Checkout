@@ -1,4 +1,6 @@
 <script>
+  import { fade, fly } from 'svelte/transition'
+  import { cubicOut } from 'svelte/easing'
   import Icon from '../../lib/Icon.svelte'
   import ThemePicker from '../../lib/ThemePicker.svelte'
   import {
@@ -162,7 +164,9 @@
     <div class="crumb">
       <button class="crumb-ws" onclick={() => go('manager', 'overview')} title="Back to overview">Workspace</button>
       <span class="crumb-sep">/</span>
-      <span class="crumb-page">{titles[app.page]}</span>
+      {#key app.page}
+        <span class="crumb-page" in:fly={{ y: 5, duration: 200, easing: cubicOut }}>{titles[app.page]}</span>
+      {/key}
     </div>
     <div class="topbar-actions">
       <ThemePicker variant="topbar" align="right" />
@@ -172,19 +176,29 @@
 
   <!-- Content -->
   <main class="content">
-    {#if app.page === 'overview'}
-      <Overview />
-    {:else if app.page === 'review'}
-      <ReviewQueue />
-    {:else if app.page === 'catalog'}
-      <Catalog />
-    {:else if app.page === 'retraining'}
-      <Retraining />
-    {:else if app.page === 'monitoring'}
-      <Monitoring />
-    {:else}
-      <Settings />
-    {/if}
+    <div class="content-stage">
+      {#key app.page}
+        <div
+          class="page-frame"
+          in:fly={{ y: 10, duration: 230, delay: 40, easing: cubicOut }}
+          out:fade={{ duration: 120 }}
+        >
+          {#if app.page === 'overview'}
+            <Overview />
+          {:else if app.page === 'review'}
+            <ReviewQueue />
+          {:else if app.page === 'catalog'}
+            <Catalog />
+          {:else if app.page === 'retraining'}
+            <Retraining />
+          {:else if app.page === 'monitoring'}
+            <Monitoring />
+          {:else}
+            <Settings />
+          {/if}
+        </div>
+      {/key}
+    </div>
   </main>
 </div>
 
@@ -512,6 +526,19 @@
     flex-direction: column;
     min-height: 0;
     padding: 0 clamp(20px, 2.2vw, 32px) clamp(14px, 2vh, 24px);
+  }
+  .content-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .page-frame {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
 
   @media (max-width: 900px) {

@@ -10,7 +10,7 @@
   const REPLIES = [
     {
       q: 'How does checkout work?',
-      a: "Just place your items in view of the camera — I'll recognize them automatically and add them to your basket on the right. When you're done, tap Review & finish.",
+      a: "Just place your items in view of the camera, and I'll recognize them automatically and add them to your basket on the right. When you're done, tap Review & finish.",
     },
     {
       q: "My item wasn't recognized",
@@ -56,9 +56,9 @@
     markStaffCalled()
     messages.push({
       from: 'byte',
-      text: "Done! I've let the team know — someone will be with you in a moment.",
+      text: "Done! I've let the team know. Someone will be with you in a moment.",
     })
-    toast('Staff notified — someone is on their way.')
+    toast('Staff notified. Someone is on their way.')
   }
 
   const mood = $derived(typing ? 'scan' : staffCalled ? 'happy' : 'idle')
@@ -107,7 +107,7 @@
       onclick={callStaff}
     >
       <Icon name={staffCalled ? 'check' : 'person'} size={16} />
-      {staffCalled ? 'Staff notified — on their way' : 'Call staff over'}
+      {staffCalled ? 'Staff notified, on their way' : 'Call staff over'}
     </button>
   </div>
 </div>

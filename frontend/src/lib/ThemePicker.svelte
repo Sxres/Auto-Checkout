@@ -6,6 +6,7 @@
 
   let { variant = 'topbar', align = 'right' } = $props()
 
+  const listboxId = $derived(`theme-listbox-${variant}-${align}`)
   let open = $state(false)
   let activeIndex = $state(0)
   let triggerEl = $state()
@@ -57,7 +58,7 @@
   function closeMenu(restoreFocus = false) {
     if (!open) return
     open = false
-    if (restoreFocus) triggerEl?.focus()
+    if (restoreFocus) triggerEl?.focus({ preventScroll: true })
   }
 
   function toggleMenu() {
@@ -65,9 +66,22 @@
     else openMenu()
   }
 
-  function choose(theme) {
-    setTheme(theme.id)
-    closeMenu(true)
+  function getOrigin(event) {
+    if (event && (event.clientX || event.clientY)) {
+      return { x: event.clientX, y: event.clientY }
+    }
+    const activeOpt = menuEl?.querySelector('.theme-opt.active')
+    const el = activeOpt || triggerEl
+    if (el) {
+      const rect = el.getBoundingClientRect()
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    }
+    return null
+  }
+
+  function choose(theme, event = null) {
+    const origin = getOrigin(event)
+    setTheme(theme.id, origin, () => closeMenu(true))
   }
 
   function onTriggerKeydown(event) {
@@ -75,6 +89,12 @@
       event.preventDefault()
       if (!open) openMenu()
       else activeIndex = (activeIndex + (event.key === 'ArrowDown' ? 1 : -1) + THEMES.length) % THEMES.length
+    } else if (event.key === 'Home' && open) {
+      event.preventDefault()
+      activeIndex = 0
+    } else if (event.key === 'End' && open) {
+      event.preventDefault()
+      activeIndex = THEMES.length - 1
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       if (!open) openMenu()
@@ -119,10 +139,13 @@
 <button
   bind:this={triggerEl}
   type="button"
+  role="combobox"
   class="theme-btn {variant}"
   class:open
   aria-haspopup="listbox"
   aria-expanded={open}
+  aria-controls={open ? listboxId : undefined}
+  aria-activedescendant={open ? `${listboxId}-opt-${THEMES[activeIndex]?.id}` : undefined}
   aria-label="Theme: {current.name}"
   title="Switch theme ({current.name})"
   onclick={toggleMenu}
@@ -143,6 +166,7 @@
   <div
     use:portal
     bind:this={menuEl}
+    id={listboxId}
     class="theme-menu"
     class:up={openUp}
     role="listbox"
@@ -154,15 +178,22 @@
       <span>Theme</span>
     </div>
     {#each THEMES as theme, idx (theme.id)}
-      <button
-        type="button"
+      <div
+        id="{listboxId}-opt-{theme.id}"
         class="theme-opt"
         class:selected={theme.id === app.theme}
         class:active={idx === activeIndex}
         role="option"
+        tabindex="-1"
         aria-selected={theme.id === app.theme}
         onpointerenter={() => (activeIndex = idx)}
-        onclick={() => choose(theme)}
+        onclick={(e) => choose(theme, e)}
+        onkeydown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            choose(theme)
+          }
+        }}
       >
         <span class="swatch-trio" aria-hidden="true">
           {#each theme.swatches as color}
@@ -174,7 +205,7 @@
         {#if theme.id === app.theme}
           <span class="opt-check" aria-hidden="true"><Icon name="check" size={14} stroke={2.4} /></span>
         {/if}
-      </button>
+      </div>
     {/each}
   </div>
 {/if}
@@ -276,10 +307,11 @@
 
   .theme-opt {
     width: 100%;
+    min-height: 40px;
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 8px 10px;
+    padding: 9px 10px;
     border-radius: 8px;
     font-family: var(--font);
     font-size: 13px;
@@ -287,6 +319,8 @@
     font-weight: 500;
     color: var(--ink);
     text-align: left;
+    cursor: pointer;
+    user-select: none;
     transition: background-color 0.1s ease;
   }
   .theme-opt.active {
@@ -326,11 +360,16 @@
       display: none;
     }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (pointer: coarse) {
     .theme-btn.topbar {
-      height: 36px;
-      padding: 0 10px;
+      height: 44px;
+      padding: 0 12px;
     }
+    .theme-opt {
+      min-height: 44px;
+    }
+  }
+  @media (max-width: 640px) {
     .theme-btn.topbar .theme-label {
       display: none;
     }

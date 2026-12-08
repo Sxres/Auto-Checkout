@@ -36,7 +36,7 @@
   let current = $derived(images[index] ?? null)
   let note = $derived.by(() => {
     if (!selected) return { title: 'No captures yet', sub: 'Start a guided session to record this product.' }
-    if (selected.kind === 'swipe') return { title: 'No frames for swipe clips', sub: 'Swipe clips are scored whole — no frames are saved.' }
+    if (selected.kind === 'swipe') return { title: 'No frames for swipe clips', sub: 'Swipe clips are scored whole, so no frames are saved.' }
     if (selected.status !== 'ready') return { title: 'Frames aren’t ready yet', sub: 'They appear here when annotation finishes.' }
     if (!framesSupported) return { title: 'Frame previews need the capture API', sub: 'The in-browser demo doesn’t store frame images.' }
     return { title: 'No labelled frames', sub: 'The annotator found no product boxes in this capture.' }
@@ -91,7 +91,7 @@
   }
 
   function formatDate(iso) {
-    if (!iso) return '—'
+    if (!iso) return '--'
     return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   }
 

@@ -1,6 +1,6 @@
 <script>
   import { app } from './state.svelte.js'
-  let { text = 'AUTO' } = $props()
+  let { text = 'AUTO', anchor = null } = $props()
 
   let canvas = $state()
 
@@ -54,7 +54,7 @@
     if (!lines.length) return { points: [], size: 32, bounds: null }
 
     const glyphRows = 6
-    const letterGapCols = 1.35
+    const letterGapCols = 1.45
     const lineGapRows = 1.8
 
     const lineSpecs = lines.map((line) => {
@@ -72,11 +72,11 @@
     const maxCols = Math.max(...lineSpecs.map((s) => s.colSpan), 1)
     const totalRows = lines.length * glyphRows + (lines.length - 1) * lineGapRows
 
-    // Fill ~86% of the visible hero width with big, legible dots that never clip on narrow viewports
-    const maxW = Math.min(860, visibleW * 0.86)
-    const maxH = Math.min(340, visibleH * 0.44)
-    const pitch = Math.min(44, maxW / Math.max(1, maxCols), maxH / Math.max(1, totalRows))
-    const size = Math.min(40, pitch * 0.92)
+    // Fill the unobstructed hero art window generously with clean breathing room
+    const maxW = visibleW * 0.8
+    const maxH = visibleH * 0.72
+    const pitch = Math.min(52, maxW / Math.max(1, maxCols), maxH / Math.max(1, totalRows))
+    const size = Math.min(44, pitch * 0.86)
     const totalH = (totalRows - 1) * pitch
     const startY = centerY - totalH / 2
 
@@ -108,6 +108,7 @@
   $effect(() => {
     const art = canvas
     const currentText = text
+    const currentAnchor = anchor
     app.theme // re-read theme tokens whenever the active theme changes
     if (!art) return
     const ctx = art.getContext('2d')
@@ -123,7 +124,7 @@
 
     const W = 1024
     const H = 768
-    let wordLayout = buildWordDots(currentText, W, H * 0.44)
+    let wordLayout = buildWordDots(currentText, W, H * 0.5)
 
     const state = {
       W,
@@ -194,15 +195,15 @@
           hollow: false,
           size: wordLayout.size,
           gap: 16,
-          range: 36,
+          range: 34,
           density: 100,
           x: 5,
           y: 18,
           aspect: 1,
-          speed: 0.9,
+          speed: 1.35,
           phase: 7.9710310400001045,
-          scale: 36,
-          cut: 36,
+          scale: 34,
+          cut: 16,
           visible: true,
           chars: '#+=-.',
           zone: 'Word',
@@ -369,17 +370,33 @@
       const s = seed + l.salt
 
       if (l.zone === 'Word') {
-        const path = new Path2D()
+        const bright = new Path2D()
+        const dim = new Path2D()
+        const faint = new Path2D()
         for (const pt of wordLayout.points) {
           const f = field(l, pt.x, pt.y, s, pt.i, pt.j)
-          if (f < l.cut / 100) continue
-          const k = 1 - ((1 - f) * l.range) / 100
+          // Subtle futuristic LED-matrix flicker: dots gently pulse/dim while keeping AUTO crisp and legible
+          const flick = hash(pt.i, pt.j, s + Math.floor(l.phase * 7))
+          const isStatic = !playing
+          const k = isStatic ? 0.95 : 1 - ((1 - f) * l.range) / 100
           const d = wordLayout.size * k
           if (d < 0.35) continue
-          mark(path, l, pt.x, pt.y, d, d)
+          if (isStatic || (f > 0.36 && flick > 0.12)) {
+            mark(bright, l, pt.x, pt.y, d, d)
+          } else if (f > 0.22 || flick > 0.05) {
+            mark(dim, l, pt.x, pt.y, d * 0.94, d * 0.94)
+          } else {
+            mark(faint, l, pt.x, pt.y, d * 0.85, d * 0.85)
+          }
         }
         g.fillStyle = l.fill
-        g.fill(path)
+        g.globalAlpha = 1
+        g.fill(bright)
+        g.globalAlpha = 0.45
+        g.fill(dim)
+        g.globalAlpha = 0.16
+        g.fill(faint)
+        g.globalAlpha = 1
         return c
       }
 
@@ -521,7 +538,21 @@
       const zoom = Math.max(art.width / W, art.height / H)
       const visibleW = art.width / zoom
       const visibleH = art.height / zoom
-      wordLayout = buildWordDots(currentText, W, H * 0.44, visibleW, visibleH)
+      let targetCenterY = H * 0.5
+      let targetW = visibleW
+      let targetH = visibleH
+      if (currentAnchor && art.clientWidth > 0 && art.clientHeight > 0) {
+        const artRect = art.getBoundingClientRect()
+        const winRect = currentAnchor.getBoundingClientRect()
+        if (winRect.width > 0 && winRect.height > 0) {
+          const relCenterY = (winRect.top + winRect.height / 2 - artRect.top) * dpr
+          const offsetY = (art.height - H * zoom) / 2
+          targetCenterY = (relCenterY - offsetY) / zoom
+          targetW = (winRect.width * dpr) / zoom
+          targetH = (winRect.height * dpr) / zoom
+        }
+      }
+      wordLayout = buildWordDots(currentText, W, targetCenterY, targetW, targetH)
       layers.forEach((l) => {
         if (l.zone === 'Word') l.size = wordLayout.size
         dirty.add(l)
@@ -537,6 +568,7 @@
 
     const ro = new ResizeObserver(fit)
     ro.observe(art)
+    if (currentAnchor) ro.observe(currentAnchor)
     motion.addEventListener('change', onMotion)
     fit()
 

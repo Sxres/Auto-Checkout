@@ -176,7 +176,7 @@
         {#if sorted.length === 0}
           <div class="empty-state list-empty">
             <span class="icon-chip"><Icon name="inbox" size={18} /></span>
-            <p class="empty-title">All caught up — no scans waiting for review.</p>
+            <p class="empty-title">All caught up. No scans waiting for review.</p>
             <p class="empty-sub">Low-confidence or removed kiosk scans will land here for a human check.</p>
           </div>
         {/if}

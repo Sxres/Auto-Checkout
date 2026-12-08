@@ -134,7 +134,7 @@ function versionRow(r) {
     v: r.version,
     created: new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
     images: (r.images ?? 0).toLocaleString('en-US'),
-    rate: clips ? `${Math.round((picked.right / clips) * 100)}%` : '—',
+    rate: clips ? `${Math.round((picked.right / clips) * 100)}%` : '--',
     swipes: picked,
     reasons: r.gate.reasons,
     status: r.latest ? 'Live' : r.gate.passed ? 'Archived' : 'Refused',
@@ -206,7 +206,7 @@ const EMPTY_OVERVIEW = {
 }
 
 function formatCheckoutTime(epochS) {
-  if (epochS == null) return '—'
+  if (epochS == null) return '--'
   const d = new Date(epochS * 1000)
   const now = new Date()
   const sameDay =

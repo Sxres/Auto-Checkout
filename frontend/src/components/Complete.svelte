@@ -1,6 +1,6 @@
 <script>
   import Mascot from '../lib/Mascot.svelte'
-  import { app, startCheckout } from '../lib/state.svelte.js'
+  import { app, go, startCheckout } from '../lib/state.svelte.js'
   import { money } from '../lib/data.js'
 </script>
 
@@ -10,6 +10,7 @@
   <p class="subtitle">Your items have been confirmed.</p>
   <p class="total tnum">{money(app.lastTotal)}</p>
   <button class="btn-red again-btn" onclick={startCheckout}>Start a new checkout</button>
+  <button class="home-link" onclick={() => go('landing')}>Back to home</button>
 </div>
 
 <style>
@@ -64,5 +65,19 @@
     flex-shrink: 0;
     font-size: 18px;
     animation: fadeUp 0.4s ease 0.32s both;
+  }
+  .home-link {
+    margin-top: 14px;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+    transition: color 0.15s ease, background-color 0.15s ease;
+    animation: fadeUp 0.4s ease 0.38s both;
+  }
+  .home-link:hover {
+    color: var(--ink);
+    background: var(--chip);
   }
 </style>

@@ -57,6 +57,7 @@ export function applyTheme(id) {
   const valid = isValidTheme(id) ? id : DEFAULT_THEME
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.theme = valid
+    window.dispatchEvent(new CustomEvent('avc-theme-change', { detail: valid }))
   }
   return valid
 }

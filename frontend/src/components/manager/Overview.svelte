@@ -27,7 +27,7 @@
     },
     {
       label: 'Recognition rate',
-      value: app.metrics.recognitionRate ?? '—',
+      value: app.metrics.recognitionRate ?? '--',
       delta:
         app.metrics.recognitionSource === 'live'
           ? 'Live model confidence'
@@ -48,7 +48,7 @@
     },
     {
       label: 'Avg. checkout time',
-      value: app.metrics.avgCheckoutSeconds != null ? `${app.metrics.avgCheckoutSeconds}s` : '—',
+      value: app.metrics.avgCheckoutSeconds != null ? `${app.metrics.avgCheckoutSeconds}s` : '--',
       delta:
         app.metrics.avgCheckoutSeconds != null
           ? `Across ${app.metrics.checkoutsToday} ${app.metrics.checkoutsToday === 1 ? 'checkout' : 'checkouts'}`
@@ -70,7 +70,7 @@
       ok: app.kioskStatus.cameraConnected,
       page: 'monitoring',
     },
-    { icon: 'box', label: 'Current version', value: live?.v ?? '—', ok: !!live, page: 'retraining' },
+    { icon: 'box', label: 'Current version', value: live?.v ?? '--', ok: !!live, page: 'retraining' },
     {
       icon: 'checkCircle',
       label: 'Products ready',
@@ -404,7 +404,7 @@
         <div class="uptime-strip-wrap">
           <div class="strip-meta">
             <span class="strip-label">12-hour status</span>
-            <span class="strip-pct tnum">{uptime.uptimePct != null ? `${uptime.uptimePct}%` : '—'}</span>
+            <span class="strip-pct tnum">{uptime.uptimePct != null ? `${uptime.uptimePct}%` : '--'}</span>
           </div>
           <div class="uptime-strip" aria-label="12-hour kiosk status">
             {#each uptimeStrip as slot}

@@ -1,3 +1,4 @@
+import { tick } from 'svelte'
 import * as api from './api.js'
 import { DEFAULT_THEME, applyTheme, isValidTheme } from './themes.js'
 
@@ -57,6 +58,7 @@ export const app = $state({
     uptime: { uptimePct: null, avgLatencyMs: null, labels: [], values: [], latencies: [], strip: [] },
   },
   monitoring: null,
+  workspaceStatus: 'loading', // loading | live | offline
   alerts: [],
   kioskStatus: { online: false, cameraConnected: false, lastCheck: null },
 
@@ -64,6 +66,7 @@ export const app = $state({
   detections: [], // { label, x, y, w, h } in % of the camera frame
   phase: 'empty', // empty | items
   modal: null, // review | help | startover
+  managerGateOpen: false,
   lastTotal: 0,
 
   toast: null, // { message, action?, onAction? }
@@ -87,6 +90,7 @@ export async function loadWorkspace() {
   app.versions = versions
   app.dataset = { scans: dataset.scans || reviewData.approvedTotal || 0, bySku: dataset.bySku ?? {} }
   applyOverview(overview)
+  app.workspaceStatus = app.monitoring?.reachable || products.length > 0 ? 'live' : 'offline'
 }
 
 function applyOverview(overview) {
@@ -164,7 +168,12 @@ export function refreshMonitoring() {
       const [monitoring, kioskStatus] = await Promise.all([api.fetchMonitoring(), api.fetchKioskStatus()])
       app.monitoring = monitoring
       if (monitoring.alerts) app.alerts = monitoring.alerts // API unreachable: keep the alerts we have
-      if (monitoring.reachable) app.kioskStatus = kioskStatus
+      if (monitoring.reachable) {
+        app.kioskStatus = kioskStatus
+        app.workspaceStatus = 'live'
+      } else if (app.workspaceStatus === 'loading') {
+        app.workspaceStatus = 'offline'
+      }
     } finally {
       monitoringRequest = null
     }
@@ -199,13 +208,161 @@ export function persist() {
     }),
   )
 }
-export function setTheme(id) {
-  app.theme = applyTheme(id)
+function commitTheme(valid, onCommit) {
+  app.theme = applyTheme(valid)
+  onCommit?.()
   try {
     persist()
   } catch {
     // storage unavailable: theme applies for this session
   }
+}
+
+function resolveThemeOrigin(origin) {
+  if (origin && typeof origin.x === 'number' && typeof origin.y === 'number') {
+    return { x: origin.x, y: origin.y }
+  }
+  if (origin && typeof origin.clientX === 'number' && typeof origin.clientY === 'number') {
+    if (origin.clientX !== 0 || origin.clientY !== 0) {
+      return { x: origin.clientX, y: origin.clientY }
+    }
+    if (origin.currentTarget?.getBoundingClientRect) {
+      const rect = origin.currentTarget.getBoundingClientRect()
+      if (rect.width > 0 || rect.height > 0) {
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      }
+    }
+  }
+  if (origin && typeof origin.getBoundingClientRect === 'function') {
+    const rect = origin.getBoundingClientRect()
+    if (rect.width > 0 || rect.height > 0) {
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    }
+  }
+  if (typeof document !== 'undefined' && document.activeElement?.getBoundingClientRect) {
+    const rect = document.activeElement.getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) {
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    }
+  }
+  return {
+    x: typeof window !== 'undefined' ? window.innerWidth * 0.8 : 0,
+    y: 28,
+  }
+}
+
+let activeThemeTransition = null
+let activeThemeAnimation = null
+let themeTransitionAborted = false
+let clearInterrupts = null
+
+function endThemeWashCleanup() {
+  clearInterrupts?.()
+  clearInterrupts = null
+  activeThemeAnimation = null
+  activeThemeTransition = null
+  themeTransitionAborted = false
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.remove('theme-transitioning')
+  }
+}
+
+function finishThemeTransition() {
+  clearInterrupts?.()
+  clearInterrupts = null
+  themeTransitionAborted = true
+  if (activeThemeAnimation) {
+    const anim = activeThemeAnimation
+    activeThemeAnimation = null
+    try {
+      anim.finish()
+    } catch {
+      // ignore if already finished
+    }
+  }
+}
+
+export function setTheme(id, origin = null, onCommit = null) {
+  const valid = isValidTheme(id) ? id : DEFAULT_THEME
+  if (valid === app.theme) {
+    onCommit?.()
+    return
+  }
+
+  const reduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  if (typeof document === 'undefined' || reduced || typeof document.startViewTransition !== 'function') {
+    commitTheme(valid, onCommit)
+    return
+  }
+
+  const { x, y } = resolveThemeOrigin(origin)
+  const endRadius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y),
+  )
+
+  finishThemeTransition()
+
+  const root = document.documentElement
+  root.classList.add('theme-transitioning')
+
+  // Immediately yield control if the user scrolls or swipes mid-transition
+  const onWheel = (e) => {
+    const scroller = document.querySelector('.view-layer.scrollable')
+    const before = scroller?.scrollTop ?? 0
+    finishThemeTransition()
+    if (scroller && e.deltaY) {
+      requestAnimationFrame(() => {
+        if (scroller.scrollTop === before) {
+          scroller.scrollBy({ top: e.deltaY, behavior: 'instant' })
+        }
+      })
+    }
+  }
+  const onInterrupt = () => finishThemeTransition()
+  window.addEventListener('wheel', onWheel, { passive: true, once: true })
+  window.addEventListener('touchmove', onInterrupt, { passive: true, once: true })
+  clearInterrupts = () => {
+    window.removeEventListener('wheel', onWheel)
+    window.removeEventListener('touchmove', onInterrupt)
+  }
+
+  themeTransitionAborted = false
+  const transition = document.startViewTransition(async () => {
+    commitTheme(valid, onCommit)
+    await tick()
+  })
+  activeThemeTransition = transition
+
+  transition.ready
+    .then(() => {
+      if (activeThemeTransition !== transition || themeTransitionAborted) return
+      activeThemeAnimation = root.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${endRadius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 360,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      )
+    })
+    .catch(() => {})
+
+  transition.finished
+    .catch(() => {})
+    .finally(() => {
+      if (activeThemeTransition === transition) {
+        endThemeWashCleanup()
+      }
+    })
 }
 applyTheme(app.theme)
 if (!saved.kioskId) {
@@ -216,10 +373,20 @@ if (!saved.kioskId) {
   }
 }
 
-export function go(view, page) {
+export function openManagerGate() {
+  finishThemeTransition()
+  app.managerGateOpen = true
+}
+export function closeManagerGate() {
+  app.managerGateOpen = false
+}
+
+export function go(view, page, opts = {}) {
+  finishThemeTransition()
   app.view = view
   if (page) app.page = page
   app.modal = null
+  app.managerGateOpen = Boolean(opts.openGate)
 }
 
 let toastTimer
@@ -288,7 +455,7 @@ export function startCheckout() {
 }
 
 const SCAN_ERRORS = {
-  model_unavailable: 'Recognition is offline — the model is not loaded. Please ask staff for help.',
+  model_unavailable: 'Recognition is offline because the model is not loaded. Please ask staff for help.',
   network: 'Could not reach the recognition service. Check the connection and try again.',
   invalid_response: 'The recognition service returned an unexpected response. Please try again.',
   invalid_image: 'The camera frame could not be read. Please try scanning again.',

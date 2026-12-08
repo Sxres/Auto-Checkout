@@ -6,6 +6,11 @@
 
   $effect(() => {
     if (mood !== 'idle' && mood !== 'happy') return
+    const mq = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
+    if (mq?.matches) {
+      blink = false
+      return
+    }
     let timer
     const schedule = () => {
       timer = setTimeout(() => {
@@ -17,13 +22,39 @@
       }, 2400 + Math.random() * 2600)
     }
     schedule()
-    return () => clearTimeout(timer)
+    const onChange = () => {
+      if (mq.matches) {
+        clearTimeout(timer)
+        blink = false
+      } else {
+        schedule()
+      }
+    }
+    mq?.addEventListener('change', onChange)
+    return () => {
+      clearTimeout(timer)
+      mq?.removeEventListener('change', onChange)
+    }
   })
 
   $effect(() => {
     if (mood !== 'scan') return
-    const timer = setInterval(() => (glance = (glance + 1) % 4), 650)
-    return () => clearInterval(timer)
+    const mq = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
+    if (mq?.matches) {
+      glance = 0
+      return
+    }
+    let timer = setInterval(() => (glance = (glance + 1) % 4), 650)
+    const onChange = () => {
+      clearInterval(timer)
+      if (mq.matches) glance = 0
+      else timer = setInterval(() => (glance = (glance + 1) % 4), 650)
+    }
+    mq?.addEventListener('change', onChange)
+    return () => {
+      clearInterval(timer)
+      mq?.removeEventListener('change', onChange)
+    }
   })
 
   const eyes = $derived(
