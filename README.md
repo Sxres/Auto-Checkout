@@ -10,7 +10,7 @@ Shoppers swipe groceries under a camera instead of scanning barcodes. YOLO11 wat
 stream and rings items up as they pass; scans it is not sure about go to a human review queue;
 approved corrections feed the next training run, which only goes live after passing an automated
 swipe test. Staff run the catalog, review queue, and kiosk health from a manager console.
-Payment is simulated — the point of the demo is the closed vision loop.
+Payment is simulated, the point of the demo is the closed vision loop.
 
 ## How it works
 
