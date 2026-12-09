@@ -106,3 +106,50 @@ def test_models_newest_first_with_latest_marked(tmp_path):
 
 def test_models_empty_store(tmp_path):
     assert call("GET", "/models", Store(str(tmp_path))).json() == []
+
+
+def stored_model(store, version, passed=True, weights=True):
+    store.put(
+        f"models/{version}/report.json",
+        json.dumps({"version": version, "weights": f"models/{version}/best.pt", "dataset": "D", "gate": {"passed": passed}}).encode(),
+    )
+    if weights:
+        store.put(f"models/{version}/best.pt", b"weights")
+
+
+def test_promote_rolls_latest_back_to_a_stored_model(tmp_path):
+    store = Store(str(tmp_path))
+    stored_model(store, "V1")
+    stored_model(store, "V2")
+    store.put("models/latest.json", json.dumps({"version": "V2", "weights": "models/V2/best.pt"}).encode())
+    response = call("POST", "/models/V1/promote", store)
+    assert response.status_code == 200
+    latest = json.loads(store.get("models/latest.json"))
+    assert (latest["version"], latest["weights"], latest["dataset"], latest["replaced"]) == ("V1", "models/V1/best.pt", "D", "V2")
+    assert [r["version"] for r in call("GET", "/models", store).json() if r["latest"]] == ["V1"]
+
+
+def test_promote_refuses_unsafe_versions(tmp_path):
+    store = Store(str(tmp_path))
+    stored_model(store, "REFUSED", passed=False)
+    stored_model(store, "NOWEIGHTS", weights=False)
+    stored_model(store, "OK")
+    store.put("models/latest.json", json.dumps({"version": "OK", "weights": "models/OK/best.pt"}).encode())
+
+    def code(version):
+        return call("POST", f"/models/{version}/promote", store).json()["detail"]["code"]
+
+    assert code("REFUSED") == "gate_refused"
+    assert code("NOWEIGHTS") == "weights_missing"
+    assert code("MISSING") == "not_found"
+    assert call("POST", "/models/..%2Flatest.json/promote", store).status_code == 404
+    assert json.loads(store.get("models/latest.json"))["version"] == "OK"  # untouched
+
+
+def test_promote_refused_while_a_retrain_runs(monkeypatch, tmp_path):
+    fake_vm(monkeypatch, status="RUNNING")
+    store = Store(str(tmp_path))
+    stored_model(store, "V1")
+    store.put(training.STATUS, json.dumps(training._status("running", [])).encode())
+    response = call("POST", "/models/V1/promote", store)
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "retrain_running"

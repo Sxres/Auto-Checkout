@@ -101,7 +101,7 @@ export async function submitReviewScan(frame, meta = {}) {
   }
 }
 
-export async function resolveReviewItem(id, { action = 'approve', sku = null, useForTraining = true } = {}) {
+export async function resolveReviewItem(id, { action = 'approve', sku = null, useForTraining = true, box = null } = {}) {
   const tzOffset = new Date().getTimezoneOffset()
   let response
   try {
@@ -110,7 +110,7 @@ export async function resolveReviewItem(id, { action = 'approve', sku = null, us
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, sku, useForTraining }),
+        body: JSON.stringify({ action, sku, useForTraining, box }),
         signal: timeout(8000),
       },
     )
@@ -166,6 +166,22 @@ async function retrainRequest(method) {
   if (!response.ok) {
     const detail = payload?.detail
     throw new RecognizeError(detail?.code ?? 'unknown', detail?.message ?? 'Training request failed.')
+  }
+  return payload
+}
+
+// Roll the kiosk back (or forward) to a stored, gate-passed model: POST /models/{v}/promote rewrites latest.json.
+export async function promoteModel(version) {
+  let response
+  try {
+    response = await fetch(`${CAPTURE_URL ?? API_URL}/models/${encodeURIComponent(version)}/promote`, { method: 'POST' })
+  } catch {
+    throw new RecognizeError('network', 'Could not reach the training service.')
+  }
+  const payload = await response.json().catch(() => null)
+  if (!response.ok) {
+    const detail = payload?.detail
+    throw new RecognizeError(detail?.code ?? 'unknown', detail?.message ?? 'Could not switch the live model.')
   }
   return payload
 }

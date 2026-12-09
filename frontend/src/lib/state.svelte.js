@@ -127,10 +127,11 @@ export async function refreshDataset() {
   app.dataset = data
 }
 
-export async function resolveReview(item, { action = 'approve', sku = null } = {}) {
+export async function resolveReview(item, { action = 'approve', sku = null, box = null } = {}) {
   const res = await api.resolveReviewItem(item.id, {
     action,
     sku,
+    box,
     useForTraining: app.settings.useCorrections,
   })
   app.review = app.review.filter((r) => r.id !== item.id)
@@ -140,6 +141,8 @@ export async function resolveReview(item, { action = 'approve', sku = null } = {
   }
   if (action === 'dismiss') {
     toast(`Dismissed ${item.id}.`)
+  } else if (action === 'no_product') {
+    toast(res.trained ? `Saved ${item.id} as “no product” for the next retraining run.` : `Marked ${item.id} as no product.`)
   } else if (res.trained) {
     toast(`Saved “${res.productName ?? sku}” for the next retraining run.`)
   } else {
@@ -427,6 +430,18 @@ export async function startTraining() {
     return
   }
   trainTimer = setTimeout(refreshTraining, 3000)
+}
+
+export async function promoteVersion(version) {
+  try {
+    await api.promoteModel(version)
+  } catch (error) {
+    toast(error.message)
+    return false
+  }
+  toast(`Version ${version} is now live. Kiosks switch to it within a minute.`)
+  app.versions = await api.fetchVersions()
+  return true
 }
 
 export const cartCount = () => app.cart.reduce((n, i) => n + i.qty, 0)

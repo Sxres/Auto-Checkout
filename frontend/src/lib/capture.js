@@ -189,7 +189,9 @@ const http = {
         signal?.removeEventListener('abort', onAbort)
         reject(new CaptureError('aborted', 'Upload cancelled.'))
       }
-      xhr.open('POST', capture.upload.url)
+      // VITE_UPLOAD_PROXY (dev pass-through, vite.config.js) sends the signed GCS POST via the dev server.
+      const proxy = import.meta.env.VITE_UPLOAD_PROXY
+      xhr.open('POST', proxy ? capture.upload.url.replace('https://storage.googleapis.com', proxy) : capture.upload.url)
       xhr.send(form)
     })
   },
@@ -240,6 +242,21 @@ export function captureImageUrl(captureId, name, { width } = {}) {
   if (!CAPTURE_URL) return null
   const base = `${CAPTURE_URL}/captures/${captureId}/images/${encodeURIComponent(name)}`
   return width ? `${base}?w=${width}` : base
+}
+
+// The annotator's box for one frame, YOLO-normalized { cx, cy, w, h }, or null. Labels never change.
+const boxCache = new Map()
+export function fetchCaptureBox(captureId, name) {
+  if (!CAPTURE_URL) return Promise.resolve(null)
+  const key = `${captureId}/${name}`
+  if (!boxCache.has(key)) {
+    const promise = request(`/captures/${captureId}/labels/${encodeURIComponent(name)}`).catch(() => {
+      boxCache.delete(key) // retry next time; a missing label just shows no box
+      return null
+    })
+    boxCache.set(key, promise)
+  }
+  return boxCache.get(key)
 }
 
 export const framesSupported = Boolean(CAPTURE_URL)

@@ -1,100 +1,55 @@
 <script>
   let { mood = 'idle', size = 16, bubble = '', dark = false } = $props()
 
-  let blink = $state(false)
-  let glance = $state(0)
-
-  $effect(() => {
-    if (mood !== 'idle' && mood !== 'happy') return
-    const mq = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
-    if (mq?.matches) {
-      blink = false
-      return
-    }
-    let timer
-    const schedule = () => {
-      timer = setTimeout(() => {
-        blink = true
-        timer = setTimeout(() => {
-          blink = false
-          schedule()
-        }, 150)
-      }, 2400 + Math.random() * 2600)
-    }
-    schedule()
-    const onChange = () => {
-      if (mq.matches) {
-        clearTimeout(timer)
-        blink = false
-      } else {
-        schedule()
-      }
-    }
-    mq?.addEventListener('change', onChange)
-    return () => {
-      clearTimeout(timer)
-      mq?.removeEventListener('change', onChange)
-    }
-  })
-
-  $effect(() => {
-    if (mood !== 'scan') return
-    const mq = typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
-    if (mq?.matches) {
-      glance = 0
-      return
-    }
-    let timer = setInterval(() => (glance = (glance + 1) % 4), 650)
-    const onChange = () => {
-      clearInterval(timer)
-      if (mq.matches) glance = 0
-      else timer = setInterval(() => (glance = (glance + 1) % 4), 650)
-    }
-    mq?.addEventListener('change', onChange)
-    return () => {
-      clearInterval(timer)
-      mq?.removeEventListener('change', onChange)
-    }
-  })
-
-  const eyes = $derived(
-    mood === 'scan'
-      ? ['│ o o │', '│o  o │', '│ o o │', '│ o  o│'][glance]
-      : mood === 'oops'
-        ? '│ > < │'
-        : (mood === 'idle' || mood === 'happy') && blink
-          ? '│ - - │'
-          : '│ ^ ^ │',
-  )
-  const mouth = $derived(
-    mood === 'scan'
-      ? '│  o  │'
-      : mood === 'oops'
-        ? '│  ~  │'
-        : mood === 'happy' || mood === 'cheer'
-          ? '│  ▽  │'
-          : '│  ◡  │',
-  )
-  const lines = $derived(
-    [mood === 'cheer' ? '╲ ╭─────╮ ╱' : '╭─────╮', eyes, mouth, '╰─────╯'].join('\n'),
-  )
+  // All poses share a footprint so state changes don't shift the layout.
+  const poses = {
+    idle: {
+      limbs: 'M33 69Q20 70 15 81M95 69q13 1 18 12M48 104l-1 10m33-10 1 10',
+      face: 'M50 62v4m28-4v4M57 78q7 7 14 0',
+    },
+    scan: {
+      limbs: 'M33 67Q22 62 18 55M95 68q12-5 15-12M48 104l-1 10m33-10 1 10',
+      face: 'M46 64l10 2m16 0 10-2M61 78h6',
+      accent: 'M14 46V36h10m90 10V36h-10',
+    },
+    cheer: {
+      limbs: 'M33 68Q20 62 17 50M95 68q13-6 16-18M48 104l-1 10m33-10 1 10',
+      face: 'M46 65q5-8 10 0m16 0q5-8 10 0M56 77h16q-1 10-8 10t-8-10Z',
+      accent: 'M16 34v12m-6-6h12M109 34v12m-6-6h12',
+    },
+    oops: {
+      limbs: 'M33 69Q20 70 15 81M95 69q13-4 15-16M48 104l-1 10m33-10 1 10',
+      face: 'M51 63v3m26-3v3M64 75q-4 0-4 4t4 4 4-4-4-4Z',
+      accent: 'M107 42l4-8m2 13 7-4',
+    },
+  }
+  const pose = $derived(Object.hasOwn(poses, mood) ? poses[mood] : poses.idle)
 </script>
 
 <div class="mascot" class:dark style="font-size: {size}px">
   {#if bubble}
-    {#key bubble}
-      <p class="bubble">{bubble}</p>
-    {/key}
+    <p class="bubble">{bubble}</p>
   {/if}
-  <div class="figure" class:scan={mood === 'scan'} class:cheer={mood === 'cheer'}>
-    <pre aria-hidden="true">{lines}</pre>
-    {#if mood === 'cheer'}
-      <span class="spark s1" aria-hidden="true">✦</span>
-      <span class="spark s2" aria-hidden="true">+</span>
-      <span class="spark s3" aria-hidden="true">✦</span>
-      <span class="spark s4" aria-hidden="true">·</span>
+
+  <svg
+    class="figure"
+    viewBox="0 0 128 128"
+    fill="none"
+    stroke-width="4.1"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <path d={pose.limbs} stroke="var(--byte-limbs)" />
+    <path d="M36 23H88Q102 23 102 37v7H88" fill="#c7d8b8" stroke="#2b302b" />
+    <path d="M36 23H89Q91 23 91 26v83l-9-6-9 6-9-6-9 6-9-6-10 6Z" fill="#fff0cf" stroke="#2b302b" />
+    <path d="M46 38h23m-23 9h14" stroke="#8c8d7a" stroke-width="3.1" />
+    <path d={pose.face} stroke="#2b302b" />
+    {#if pose.accent}
+      <path d={pose.accent} stroke="var(--byte-accent)" stroke-width="3.6" />
     {/if}
-  </div>
+  </svg>
 </div>
 
 <style>
@@ -102,6 +57,8 @@
     --bub-bg: var(--surface);
     --bub-border: var(--border);
     --bub-ink: var(--ink);
+    --byte-limbs: #2b302b;
+    --byte-accent: #d4402b;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -111,6 +68,8 @@
     --bub-bg: var(--cam-bub-bg);
     --bub-border: var(--cam-bub-border);
     --bub-ink: var(--cam-ink);
+    --byte-limbs: #c7d8b8;
+    --byte-accent: #ff7963;
   }
 
   .bubble {
@@ -125,7 +84,6 @@
     font-weight: 500;
     text-align: center;
     color: var(--bub-ink);
-    animation: popIn 0.25s ease both;
   }
   .bubble::after {
     content: '';
@@ -141,94 +99,9 @@
   }
 
   .figure {
-    position: relative;
-    animation: float 4s ease-in-out infinite;
-  }
-  .figure.scan {
-    animation: inspect 2.6s ease-in-out infinite;
-  }
-  .figure.cheer {
-    animation: bounce 1.1s ease-in-out infinite;
-  }
-  pre {
-    font-family: var(--mono);
-    line-height: 1.3;
-    text-align: center;
-    color: var(--ink);
-  }
-  .mascot.dark pre {
-    color: var(--cam-ink);
-  }
-
-  .spark {
-    position: absolute;
-    font-size: 0.85em;
-    line-height: 1;
-    animation: twinkle 1.7s ease-in-out infinite;
-  }
-  .s1 {
-    top: -0.9em;
-    left: -1.1em;
-    color: var(--red);
-  }
-  .s2 {
-    top: -0.5em;
-    right: -1.2em;
-    color: var(--green);
-    animation-delay: 0.45s;
-  }
-  .s3 {
-    bottom: 0.4em;
-    left: -1.5em;
-    color: var(--amber);
-    animation-delay: 0.9s;
-  }
-  .s4 {
-    bottom: -0.6em;
-    right: -0.9em;
-    color: var(--muted);
-    animation-delay: 1.3s;
-  }
-
-  @keyframes float {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-4px);
-    }
-  }
-  @keyframes inspect {
-    0%,
-    100% {
-      transform: rotate(0deg);
-    }
-    25% {
-      transform: rotate(-2.5deg);
-    }
-    75% {
-      transform: rotate(2.5deg);
-    }
-  }
-  @keyframes bounce {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-7px);
-    }
-  }
-  @keyframes twinkle {
-    0%,
-    100% {
-      opacity: 0;
-      transform: scale(0.5) rotate(0deg);
-    }
-    50% {
-      opacity: 1;
-      transform: scale(1) rotate(25deg);
-    }
+    display: block;
+    width: 4em;
+    height: 4em;
+    flex: none;
   }
 </style>

@@ -260,3 +260,20 @@ def test_build_and_materialize_include_approved_review_scans(store, tmp_path):
     rev_image = out / "images" / "train" / "review_REV-0001.jpg"
     assert rev_label.is_file() and rev_image.is_file()
     assert rev_label.read_text().strip() == "0 0.500000 0.500000 0.300000 0.400000"
+
+
+def test_build_and_materialize_include_no_product_reviews_as_empty_labels(store, tmp_path):
+    img_path = tmp_path / "neg.jpg"
+    Image.new("RGB", (64, 48), (100, 120, 140)).save(img_path, format="JPEG")
+    store.put("review/approved/REV-0002.jpg", img_path.read_bytes())
+    store.put("review/approved/REV-0002.txt", b"")
+    store.put("review/approved/REV-0002.json", json.dumps({"id": "REV-0002", "sku": None, "negative": True}).encode())
+
+    m = build(store, "20261209T000000Z")
+    assert m["reviews"] == ["REV-0002"]
+    assert m["counts"]["train"] == {}
+
+    out = tmp_path / "yolo_neg"
+    materialize(store, "20261209T000000Z", out)
+    assert (out / "labels" / "train" / "review_REV-0002.txt").read_text() == ""
+    assert (out / "images" / "train" / "review_REV-0002.jpg").is_file()

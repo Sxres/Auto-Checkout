@@ -43,7 +43,7 @@ def test_review_queue_and_dataset_empty_by_default(store):
 
     ds = call(store, "GET", "/dataset")
     assert ds.status_code == 200
-    assert ds.json() == {"scans": 0, "bySku": {}}
+    assert ds.json() == {"scans": 0, "bySku": {}, "negatives": 0}
 
 
 def test_enqueue_serve_and_approve_review_scan(store, monkeypatch):
@@ -125,7 +125,7 @@ def test_enqueue_serve_and_approve_review_scan(store, monkeypatch):
     assert after["approvedTotal"] == 1
 
     # Dataset summary + Overview correctedToday reflect the approval
-    assert call(store, "GET", "/dataset").json() == {"scans": 1, "bySku": {"HEINZ-570": 1}}
+    assert call(store, "GET", "/dataset").json() == {"scans": 1, "bySku": {"HEINZ-570": 1}, "negatives": 0}
     ov = call(store, "GET", "/overview", params={"tzOffset": 300}).json()
     assert ov["correctedToday"] == 1
 
@@ -204,3 +204,52 @@ def test_review_validation_errors(store):
         json={"action": "approve", "sku": "NO-SUCH-SKU"},
     )
     assert unknown_sku.status_code == 400
+
+
+def enqueue(store, box=(20, 10, 40, 60)):
+    x, y, w, h = box
+    return call(
+        store,
+        "POST",
+        "/review",
+        files={"file": ("f.jpg", make_jpeg(), "image/jpeg")},
+        data={"suggested_sku": "COKE-330", "confidence": "0.4", "x": x, "y": y, "w": w, "h": h},
+    ).json()
+
+
+def test_approve_with_redrawn_box_uses_the_reviewers_box(store):
+    item = enqueue(store, box=(0, 0, 100, 100))
+    res = call(
+        store,
+        "POST",
+        f"/review/{item['id']}/resolve",
+        json={"action": "approve", "sku": "COKE-330", "box": {"x": 10, "y": 20, "w": 30, "h": 40}},
+    )
+    assert res.status_code == 200 and res.json()["trained"] is True
+    assert store.get(f"review/approved/{item['id']}.txt").decode().strip() == "0 0.250000 0.400000 0.300000 0.400000"
+    meta = json.loads(store.get(f"review/approved/{item['id']}.json"))
+    assert meta["box"] == {"x": 10, "y": 20, "w": 30, "h": 40}
+    assert meta["modelBox"] == {"x": 0.0, "y": 0.0, "w": 100.0, "h": 100.0}
+
+
+def test_approve_rejects_an_empty_redrawn_box(store):
+    item = enqueue(store)
+    res = call(
+        store,
+        "POST",
+        f"/review/{item['id']}/resolve",
+        json={"action": "approve", "sku": "COKE-330", "box": {"x": 10, "y": 10, "w": 0, "h": 5}},
+    )
+    assert res.status_code == 400 and res.json()["detail"]["code"] == "invalid_box"
+    assert call(store, "GET", "/review").json()["items"][0]["id"] == item["id"]  # still queued
+
+
+def test_no_product_saves_a_hard_negative(store):
+    item = enqueue(store)
+    res = call(store, "POST", f"/review/{item['id']}/resolve", json={"action": "no_product"})
+    assert res.status_code == 200
+    assert res.json()["trained"] is True and res.json()["sku"] is None
+    assert res.json()["correctedToday"] == 1
+    assert store.get(f"review/approved/{item['id']}.txt") == b""
+    assert json.loads(store.get(f"review/approved/{item['id']}.json"))["negative"] is True
+    assert call(store, "GET", "/dataset").json() == {"scans": 1, "bySku": {}, "negatives": 1}

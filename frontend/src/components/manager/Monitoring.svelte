@@ -169,6 +169,7 @@
             Showing {alertPage * alertsPerPage + 1}–{Math.min(app.alerts.length, (alertPage + 1) * alertsPerPage)} of {app.alerts.length} alerts
           </span>
           <nav class="pagination" aria-label="Alerts pages">
+            <button class="page-btn" aria-label="Previous page" disabled={alertPage === 0} onclick={() => (alertPage = alertPage - 1)}>‹</button>
             {#each alertPageItems as item}
               {#if item === '…'}
                 <span class="page-ellipsis" aria-hidden="true">…</span>
@@ -184,6 +185,7 @@
                 </button>
               {/if}
             {/each}
+            <button class="page-btn" aria-label="Next page" disabled={alertPage === alertPages - 1} onclick={() => (alertPage = alertPage + 1)}>›</button>
           </nav>
         </div>
       {/if}
@@ -449,6 +451,10 @@
     background: var(--accent);
     color: var(--accent-ink);
     border-color: var(--accent);
+  }
+  .page-btn:disabled {
+    opacity: 0.35;
+    pointer-events: none;
   }
   .page-ellipsis {
     min-width: 24px;

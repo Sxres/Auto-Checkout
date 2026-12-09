@@ -133,11 +133,15 @@
 
   const count = $derived(cartCount())
   const total = $derived(cartTotal())
+  const byteMood = $derived(
+    cameraState === 'error' ? 'oops' : cameraState === 'live' && count === 0 ? 'scan' : 'idle',
+  )
   const statusText = $derived.by(() => {
-    // When the camera is off the overlay already explains what to do.
-    if (cameraState !== 'live') return null
-    if (app.phase === 'items') return `${count} item${count === 1 ? '' : 's'} in your basket. Swipe your next item.`
-    return 'Watching for items. Swipe one across the camera.'
+    if (cameraState === 'error') return 'Check the camera, then try again.'
+    if (cameraState === 'starting') return 'Getting the camera ready.'
+    if (cameraState !== 'live') return 'Hi, I’m Byte!'
+    if (count > 0) return `${count} item${count === 1 ? '' : 's'} in your basket. Swipe your next item.`
+    return 'Swipe your first item across the camera.'
   })
 
   $effect(() => {
@@ -182,12 +186,6 @@
 
     {#if cameraState !== 'live'}
       <div class="video-overlay">
-        <Mascot
-          dark
-          mood={cameraState === 'error' ? 'oops' : 'idle'}
-          size={17}
-          bubble={cameraState === 'idle' ? "Hi, I'm Byte! Start the camera and I'll spot your items." : ''}
-        />
         <p class="video-title">
           {cameraState === 'starting' ? 'Starting camera…' : cameraState === 'error' ? 'Camera unavailable.' : 'Camera is off.'}
         </p>
@@ -229,18 +227,12 @@
       </span>
     </div>
 
-    {#if cameraState === 'live' && app.phase === 'items'}
-      <div class="corner-buddy">
-        <Mascot dark mood="happy" size={13} />
-      </div>
-    {/if}
-
-    {#if statusText}
-      <div class="status-pill" class:done={app.phase === 'items'}>
-        <span class="status-icon">
-          <Icon name={app.phase === 'items' ? 'checkCircle' : 'scan'} size={16} />
-        </span>
-        <span class="status-text">{statusText}</span>
+    {#if app.modal !== 'help'}
+      <div class="byte-corner">
+        <div class="byte-icon">
+          <Mascot dark mood={byteMood} size={20} />
+        </div>
+        <p class="byte-bubble" role="status">{statusText}</p>
       </div>
     {/if}
   </div>
@@ -439,12 +431,6 @@
     height: 48px;
     padding: 0 24px;
     font-size: 15px;
-  }
-  .corner-buddy {
-    position: absolute;
-    right: 14px;
-    bottom: 70px;
-    animation: fadeUp 0.3s ease both;
   }
   .video-title {
     max-width: 480px;
@@ -743,46 +729,45 @@
     font-weight: 700;
     line-height: 1.3;
   }
-  .status-pill {
+  .byte-corner {
+    --byte-edge: 12px;
     position: absolute;
-    bottom: 14px;
-    left: 14px;
-    right: 14px;
-    z-index: 10;
+    bottom: var(--byte-edge);
+    left: var(--byte-edge);
+    z-index: 3;
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 10px 18px;
-    border-radius: 999px;
-    background: var(--surface);
+    gap: 7px;
+    max-width: calc(100% - 2 * var(--byte-edge));
+    pointer-events: none;
+  }
+  .byte-icon {
+    flex: 0 0 auto;
+    filter: drop-shadow(0 2px 3px #0008);
+  }
+  .byte-bubble {
+    position: relative;
+    padding: 8px 12px;
     border: 1px solid var(--border);
-    box-shadow: var(--shadow-md);
-    transition: background-color 0.3s ease, border-color 0.3s ease;
-    animation: fadeUp 0.3s ease both;
-  }
-  .status-pill.done {
-    background: var(--green-bg);
-    border-color: color-mix(in srgb, var(--green) 35%, transparent);
-  }
-  .status-pill.done .status-icon,
-  .status-pill.done .status-text {
-    color: var(--green);
-  }
-  .status-icon {
-    display: flex;
+    border-radius: 11px;
+    background: var(--surface);
     color: var(--ink);
-    flex-shrink: 0;
-  }
-  .status-text {
     font-size: 14px;
+    font-weight: 600;
     line-height: 1.35;
-    font-weight: 500;
-    color: var(--ink);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    box-shadow: var(--shadow-md);
+  }
+  .byte-bubble::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -5px;
+    transform: translateY(-50%) rotate(45deg);
+    width: 8px;
+    height: 8px;
+    border-left: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
   }
 
   .chat-pop {
@@ -936,33 +921,19 @@
     .top-chip {
       right: 10px;
     }
-    .status-pill {
-      bottom: 10px;
-      left: 10px;
-      right: 10px;
-      min-height: 34px;
-      padding: 7px 12px;
+    .byte-corner {
+      --byte-edge: 8px;
+      gap: 5px;
     }
-    /* Once items are listed the basket already confirms them; reclaim the frame. */
-    .status-pill.done {
-      display: none;
+    .byte-icon :global(.mascot) {
+      font-size: 15px !important;
     }
     .help-btn {
       height: 50px;
     }
-    .status-text {
-      white-space: normal;
-    }
-    .corner-buddy {
-      display: none;
-    }
     .video-overlay {
       gap: 8px;
       padding: 16px;
-    }
-    /* The card is too short for the speech bubble; the title and sub already explain. */
-    .video-overlay :global(.bubble) {
-      display: none;
     }
     .video-title {
       font-size: 19px;
@@ -977,10 +948,8 @@
     }
   }
   @media (max-width: 640px) {
-    .status-pill {
-      padding: 8px 14px;
-    }
-    .status-text {
+    .byte-bubble {
+      padding: 7px 9px;
       font-size: 13px;
     }
     .modal-btn {

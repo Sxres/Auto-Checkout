@@ -386,3 +386,16 @@ def get_image(
     if w is not None:
         _cache_put_image(cache_key, data)
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": IMAGE_CACHE_CONTROL})
+
+
+@router.get("/captures/{capture_id}/labels/{name}")
+def get_label(capture_id: str, name: str, store: StoreDep, response: Response) -> dict:
+    """The annotator's box for frame `name` (e.g. 0000.jpg), YOLO-normalized: cx, cy, w, h in 0..1."""
+    if not CAPTURE_ID_RE.fullmatch(capture_id) or not IMAGE_NAME_RE.fullmatch(name):
+        raise error(404, "not_found", "Capture not found.")
+    raw = store.get_or_none(f"captures/{capture_id}/labels/{name.removesuffix('.jpg')}.txt")
+    if raw is None:
+        raise error(404, "not_found", "Label not found.")
+    cx, cy, w, h = (float(v) for v in raw.decode().split()[1:5])
+    response.headers["Cache-Control"] = IMAGE_CACHE_CONTROL  # annotator output never changes
+    return {"cx": cx, "cy": cy, "w": w, "h": h}

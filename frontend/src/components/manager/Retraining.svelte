@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import Icon from '../../lib/Icon.svelte'
   import PageHead from './PageHead.svelte'
-  import { app, go, startTraining, refreshTraining, refreshDataset } from '../../lib/state.svelte.js'
+  import { app, go, startTraining, refreshTraining, refreshDataset, promoteVersion } from '../../lib/state.svelte.js'
 
   const SEEDS = 3 // ml/scripts/retrain.py trains seeds 0, 1, 2
   const live = $derived(app.versions.find((v) => v.status === 'Live'))
@@ -10,7 +10,26 @@
   const running = $derived(run?.state === 'running')
   const result = $derived(run?.state === 'done' ? app.versions.find((v) => v.v === run.version) : null)
   const progress = $derived(running && run.epochs ? (run.seed + run.epoch / run.epochs) / SEEDS : 0)
-  const shown = $derived(app.versions.slice(0, 3))
+  let showAll = $state(false)
+  const shown = $derived(showAll ? app.versions : app.versions.slice(0, 3))
+  // Two-step "Roll back": the first click arms the row, the second (within 4 s) switches the live model.
+  let armed = $state(null)
+  let promoting = $state(false)
+  let armTimer
+
+  async function rollBack(v) {
+    if (armed !== v.v) {
+      armed = v.v
+      clearTimeout(armTimer)
+      armTimer = setTimeout(() => (armed = null), 4000)
+      return
+    }
+    clearTimeout(armTimer)
+    armed = null
+    promoting = true
+    await promoteVersion(v.v)
+    promoting = false
+  }
   const canTrain = $derived(app.products.length > 0)
 
   const steps = [
@@ -96,9 +115,9 @@
         </div>
 
         {#if app.versions.length > 0}
-          <div class="table">
+          <div class="table" class:scroll={showAll}>
             <div class="trow thead">
-              {#each ['Version', 'Created', 'Images', 'Recognition', 'Status'] as h}
+              {#each ['Version', 'Created', 'Images', 'Recognition', 'Status', ''] as h}
                 <span class="th">{h}</span>
               {/each}
             </div>
@@ -111,11 +130,26 @@
                 <span class="pill hist-pill {v.status === 'Live' ? 'pill-green' : 'pill-gray'}">
                   {#if v.status === 'Live'}<span class="dot"></span>{/if}{v.status}
                 </span>
+                {#if v.status === 'Archived'}
+                  <button
+                    class="btn-line rollback-btn"
+                    class:armed={armed === v.v}
+                    disabled={promoting || running}
+                    title={running ? 'Wait for the current retrain to finish' : `Make ${v.v} the live model`}
+                    onclick={() => rollBack(v)}
+                  >
+                    {armed === v.v ? 'Confirm' : 'Roll back'}
+                  </button>
+                {:else}
+                  <span></span>
+                {/if}
               </div>
             {/each}
           </div>
           {#if app.versions.length > 3}
-            <span class="hist-more tnum">Showing 3 of {app.versions.length} versions</span>
+            <button class="hist-more link-btn tnum" onclick={() => (showAll = !showAll)}>
+              {showAll ? 'Show latest 3' : `Show all ${app.versions.length} versions`}
+            </button>
           {/if}
         {:else}
           <div class="empty-state history-empty">
@@ -460,7 +494,7 @@
   }
   .trow {
     display: grid;
-    grid-template-columns: 1fr 1.05fr 1.05fr 0.95fr 110px;
+    grid-template-columns: 1fr 1.05fr 1.05fr 0.95fr 110px 84px;
     align-items: center;
     gap: 12px;
     flex: 1;
@@ -499,6 +533,28 @@
     font-size: 11px;
     font-weight: 700;
   }
+  .table.scroll {
+    overflow-y: auto;
+  }
+  .table.scroll .trow {
+    flex: 0 0 40px;
+  }
+  .rollback-btn {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+  .rollback-btn.armed {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .link-btn {
+    border: none;
+    background: none;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
+  }
   .hist-more {
     margin-top: auto;
     padding-top: 8px;
@@ -519,7 +575,7 @@
   }
   @media (max-width: 640px) {
     .trow {
-      grid-template-columns: 1fr 1fr 100px;
+      grid-template-columns: 1fr 1fr 100px 84px;
     }
     .trow > :nth-child(3),
     .trow > :nth-child(4) {
