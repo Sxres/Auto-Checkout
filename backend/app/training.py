@@ -180,5 +180,36 @@ def list_models(store: StoreDep) -> list[dict]:
     return [{**r, "latest": r["version"] == live} for r in reports]
 
 
+MODEL_VERSION = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
+@router.post("/models/{version}/promote")
+def promote_model(version: str, store: StoreDep) -> dict:
+    """Roll the kiosk to a stored model: point models/latest.json at it. The recognition VM polls the pointer."""
+    report = store.get_or_none(f"models/{version}/report.json") if MODEL_VERSION.fullmatch(version) else None
+    if report is None:
+        raise error(404, "not_found", f"Model {version} not found.")
+    report = json.loads(report)
+    if not (report.get("gate") or {}).get("passed"):
+        raise error(409, "gate_refused", f"Model {version} failed the swipe gate, so it cannot go live.")
+    if not store.exists(report["weights"]):
+        raise error(409, "weights_missing", f"Model {version} has no weights in the store.")
+    # A running retrain gates against the live model and publishes at the end, which would undo this.
+    status, _ = _read(store)
+    if status and status["state"] == "running" and not _died(status):
+        raise error(409, "retrain_running", "A retrain is running; roll back once it has finished.")
+    data, _ = store.get_with_etag("models/latest.json")
+    previous = json.loads(data)["version"] if data else None
+    latest = {
+        "version": version,
+        "weights": report["weights"],
+        "dataset": report.get("dataset"),
+        "promoted_at": time.time(),
+        "replaced": previous,
+    }
+    store.put("models/latest.json", json.dumps(latest, indent=2).encode())
+    return latest
+
+
 if __name__ == "__main__":  # the training VM: python -m app.training (from backend/)
     sys.exit(run_job(get_store()))

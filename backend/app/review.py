@@ -39,6 +39,7 @@ MAX_FRAME_EDGE = 960
 IMAGE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 MAX_IMAGE_CACHE_BYTES = 16 * 1024 * 1024
 VALID_REASONS = {"low_confidence", "ambiguous", "removed_at_kiosk", "manual"}
+CORRECTION_ACTIONS = {"approve", "no_product"}
 
 _CACHE_LOCK = threading.Lock()
 _FRAME_CACHE: OrderedDict[tuple[str, str, int | None], bytes] = OrderedDict()
@@ -151,13 +152,14 @@ def corrected_today_count(store: Store, today_start_utc: float) -> int:
     return sum(
         1
         for r in doc.get("resolved", [])
-        if r.get("action") == "approve" and float(r.get("at", 0)) >= today_start_utc
+        if r.get("action") in CORRECTION_ACTIONS and float(r.get("at", 0)) >= today_start_utc
     )
 
 
 def dataset_summary(store: Store) -> dict:
     keys = _approved_keys(store)
     by_sku: dict[str, int] = {}
+    negatives = 0
     for key in keys:
         raw = store.get_or_none(key)
         if raw is None:
@@ -167,15 +169,28 @@ def dataset_summary(store: Store) -> dict:
         except json.JSONDecodeError:
             continue
         sku = meta.get("sku")
-        if sku:
+        if meta.get("negative"):
+            negatives += 1
+        elif sku:
             by_sku[sku] = by_sku.get(sku, 0) + 1
-    return {"scans": sum(by_sku.values()), "bySku": by_sku}
+    return {"scans": sum(by_sku.values()) + negatives, "bySku": by_sku, "negatives": negatives}
+
+
+Action = Literal["approve", "dismiss", "no_product"]
+
+
+class ReviewBox(BaseModel):
+    x: float = Field(ge=0, le=100)
+    y: float = Field(ge=0, le=100)
+    w: float = Field(ge=0, le=100)
+    h: float = Field(ge=0, le=100)
 
 
 class ReviewResolve(BaseModel):
-    action: Literal["approve", "dismiss"] = "approve"
+    action: Action = "approve"
     sku: str | None = Field(default=None, max_length=64)
     useForTraining: bool = True
+    box: ReviewBox | None = None  # the reviewer's redrawn box, % of the frame; None keeps the model's
 
 
 @router.get("/review")
@@ -190,7 +205,7 @@ def list_review_queue(
     corrected_today = sum(
         1
         for r in doc.get("resolved", [])
-        if r.get("action") == "approve" and float(r.get("at", 0)) >= today_start
+        if r.get("action") in CORRECTION_ACTIONS and float(r.get("at", 0)) >= today_start
     )
     return {
         "items": items,
@@ -311,9 +326,10 @@ def _resolve_item(
     store: Store,
     item_id: str,
     *,
-    action: Literal["approve", "dismiss"],
+    action: Action,
     sku: str | None,
     use_for_training: bool,
+    box: dict | None = None,
     tz_offset_min: int = 0,
 ) -> dict:
     if not REVIEW_ID_RE.fullmatch(item_id):
@@ -333,26 +349,32 @@ def _resolve_item(
     if existing is None:
         raise _error(404, "not_found", "Review item not found.")
 
+    final_box = existing.get("box")
+    if action == "approve" and box is not None:
+        if _box_to_yolo(box) is None:
+            raise _error(400, "invalid_box", "Draw a box around the product before saving.")
+        final_box = {k: round(float(box[k]), 2) for k in ("x", "y", "w", "h")}
+
     now = telemetry.clock()
     trained = False
     frame_id = existing.get("frameId")
-    if action == "approve" and use_for_training and frame_id:
-        yolo_box = _box_to_yolo(existing.get("box") or {})
+    if action in CORRECTION_ACTIONS and use_for_training and frame_id:
+        # A no_product frame is a hard negative: an empty YOLO label teaches "nothing to detect here".
+        yolo_box = _box_to_yolo(final_box or {}) if action == "approve" else None
         frame_bytes = store.get_or_none(f"{FRAMES_PREFIX}/{frame_id}.jpg")
-        if yolo_box is not None and frame_bytes is not None:
-            cx, cy, bw, bh = yolo_box
+        if frame_bytes is not None and (yolo_box is not None or action == "no_product"):
+            label = "0 {:.6f} {:.6f} {:.6f} {:.6f}\n".format(*yolo_box) if yolo_box else ""
             store.put(f"{APPROVED_PREFIX}/{item_id}.jpg", frame_bytes)
-            store.put(
-                f"{APPROVED_PREFIX}/{item_id}.txt",
-                f"0 {cx:.6f} {cy:.6f} {bw:.6f} {bh:.6f}\n".encode(),
-            )
+            store.put(f"{APPROVED_PREFIX}/{item_id}.txt", label.encode())
             approved_meta = {
                 "id": item_id,
-                "sku": target_product["sku"],
+                "sku": target_product["sku"] if target_product else None,
+                "negative": action == "no_product",
                 "suggestedSku": existing.get("suggestedSku", ""),
                 "confidence": existing.get("confidence", 0.0),
                 "reason": existing.get("reason", "low_confidence"),
-                "box": existing.get("box"),
+                "box": final_box if action == "approve" else None,
+                "modelBox": existing.get("box"),
                 "approvedAt": now,
             }
             store.put(f"{APPROVED_PREFIX}/{item_id}.json", json.dumps(approved_meta, indent=2).encode())
@@ -418,6 +440,7 @@ def resolve_review_item(
         action=body.action,
         sku=body.sku,
         use_for_training=body.useForTraining,
+        box=body.box.model_dump() if body.box else None,
         tz_offset_min=tzOffset,
     )
 

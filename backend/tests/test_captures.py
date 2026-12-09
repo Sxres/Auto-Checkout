@@ -228,3 +228,14 @@ def test_image_404s(store):
     unknown = uuid.uuid4().hex
     assert call(store, "GET", f"/captures/{unknown}/images/0000.jpg").status_code == 404
     assert call(store, "GET", "/captures/nothex/images/0000.jpg").status_code == 404
+
+
+def test_label_serves_the_frames_box(store):
+    cid = ready_capture(store)
+    store.put(f"captures/{cid}/labels/0002.txt", b"0 0.500000 0.400000 0.200000 0.300000\n")
+    response = call(store, "GET", f"/captures/{cid}/labels/0002.jpg")
+    assert response.status_code == 200
+    assert response.json() == {"cx": 0.5, "cy": 0.4, "w": 0.2, "h": 0.3}
+    assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert call(store, "GET", f"/captures/{cid}/labels/0000.jpg").status_code == 404
+    assert call(store, "GET", f"/captures/{cid}/labels/..%2Fmanifest.json").status_code == 404

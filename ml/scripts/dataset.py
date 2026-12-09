@@ -53,14 +53,16 @@ def build(store: Store, version: str | None = None) -> dict:
         if not key.endswith(".json"):
             continue
         r = json.loads(store.get(key))
-        sku = r["sku"]
-        if sku not in names.values():
+        sku = r.get("sku")
+        negative = bool(r.get("negative"))  # "No product" frame: an empty label (hard negative)
+        if not negative and sku not in names.values():
             raise ValueError(f"Approved review {r['id']} has SKU {sku!r}, which is not in the catalog")
         rid = r["id"]
         if not (store.exists(f"review/approved/{rid}.jpg") and store.exists(f"review/approved/{rid}.txt")):
             continue
         reviews.append(rid)
-        counts["train"][sku] = counts["train"].get(sku, 0) + 1
+        if not negative:
+            counts["train"][sku] = counts["train"].get(sku, 0) + 1
     version = version or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     manifest = {"version": version, "classes": names, "captures": captures, "reviews": reviews, "counts": counts}
     store.put(f"datasets/{version}/manifest.json", json.dumps(manifest, indent=2).encode())
@@ -95,10 +97,10 @@ def materialize(store: Store, version: str, out: Path, workers: int = WORKERS) -
 
         def review_frame(rid: str) -> None:
             meta = json.loads(store.get(f"review/approved/{rid}.json"))
-            r_sku = meta["sku"]
             stem = f"review_{rid}"
             box = store.get(f"review/approved/{rid}.txt").decode().split()[1:]
-            (out / "labels" / "train" / f"{stem}.txt").write_text(f"{class_id[r_sku]} {' '.join(box)}\n")
+            label = "" if meta.get("negative") else f"{class_id[meta['sku']]} {' '.join(box)}\n"
+            (out / "labels" / "train" / f"{stem}.txt").write_text(label)
             store.download(f"review/approved/{rid}.jpg", out / "images" / "train" / f"{stem}.jpg")
 
         jobs = []
