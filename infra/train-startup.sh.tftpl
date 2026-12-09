@@ -50,8 +50,19 @@ if ! swapon --show=NAME --noheadings | grep -qx /swapfile; then
   swapon /swapfile || echo "avc-train: WARNING no swap" >&2
 fi
 
+# Ubuntu's apt timers catch up soon after each boot. An upgrade's `systemctl daemon-reload` revokes a
+# running container's GPU devices ("Can't initialize NVML"), which killed the 2026-12-09 run mid-boot;
+# a driver upgrade would also mismatch the loaded kernel module. Upgrades wait while this VM trains.
+systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service \
+  unattended-upgrades.service 2>/dev/null || true
+# Name the GPU devices too: Docker keeps those across a daemon-reload, unlike the ones --gpus adds.
+nvidia-modprobe -u -c=0 2>/dev/null || true # creates /dev/nvidia-uvm*, which CUDA needs
+nvidia-smi -L || echo "avc-train: WARNING nvidia-smi sees no GPU" >&2
+gpu_devices=()
+for d in /dev/nvidia*; do [[ -c "$d" ]] && gpu_devices+=(--device "$d"); done
+
 # --shm-size: DataLoader workers pass batches through /dev/shm; Docker's 64 MB default crashes them.
-docker run --rm --name avc-train --gpus all --shm-size=4g \
+docker run --rm --name avc-train --gpus all "$${gpu_devices[@]}" --shm-size=4g \
   -e AVC_STORE="gs://$BUCKET_NAME" \
   -w /app/backend \
   "$GPU_IMAGE" python -m app.training

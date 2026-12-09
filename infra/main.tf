@@ -480,14 +480,14 @@ resource "google_compute_instance" "gpu" {
   }
 
   # Live migration is unsupported with attached GPUs. Every boot is one retrain that powers off at the
-  # end (train-startup.sh.tftpl); max_run_duration stops the VM if that never happens. A 3-seed run
-  # took 37 min on an RTX 4060, plus ~5 min boot and image pull.
+  # end (train-startup.sh.tftpl); max_run_duration stops the VM if that never happens. With motion
+  # blur (#32) seeds train longer: 90 min cut a 3-seed L4 run off in seed 2 (81 + 111 + ~110 epochs).
   scheduling {
     on_host_maintenance         = "TERMINATE"
     automatic_restart           = false
     instance_termination_action = "STOP"
     max_run_duration {
-      seconds = 90 * 60
+      seconds = 180 * 60
     }
   }
 
