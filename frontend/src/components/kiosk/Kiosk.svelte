@@ -82,17 +82,18 @@
   }
 
   // Monitoring heartbeats (#27): every 30 s, and at once whenever the camera connects or drops.
+  // None while the camera is starting: "not connected" then would open a camera alert on every page load.
   const HEARTBEAT_MS = 30_000
-  const cameraConnected = $derived(cameraState === 'live')
-  $effect(() => {
-    kioskHeartbeat(cameraConnected)
-  })
+  function beat() {
+    if (cameraState !== 'starting') kioskHeartbeat(cameraState === 'live')
+  }
+  $effect(beat)
 
   onMount(() => {
     mounted = true
     if (app.settings.autoStart) startCamera()
     watch()
-    const heartbeat = setInterval(() => kioskHeartbeat(cameraState === 'live'), HEARTBEAT_MS)
+    const heartbeat = setInterval(beat, HEARTBEAT_MS)
     return () => {
       mounted = false
       clearTimeout(pollTimer)
