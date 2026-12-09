@@ -14,6 +14,11 @@
   let detailBroken = $state(false)
   let rowsEl = $state()
   let rowsHeight = $state(0)
+  // Reviewer's redrawn box (% of the frame, like the model's); null keeps the model's box.
+  let drawnBox = $state(null)
+  let drawing = $state(null)
+  let drawStart = null
+  let stageEl = $state()
 
   const REASON_LABELS = {
     low_confidence: 'Low confidence',
@@ -55,6 +60,7 @@
   const visible = $derived(sorted.slice(page * pageSize, page * pageSize + pageSize))
   const selected = $derived(app.review.find((r) => r.id === selectedId) ?? app.review[0] ?? null)
   const hasBox = $derived(!!(selected?.box && selected.box.w > 0 && selected.box.h > 0))
+  const shownBox = $derived(drawing ?? drawnBox ?? (hasBox ? selected.box : null))
   const isConfirmingSuggested = $derived(
     !!(selected?.suggestedSku && choiceSku && choiceSku === selected.suggestedSku),
   )
@@ -65,6 +71,9 @@
   $effect(() => {
     const id = selected?.id ?? null
     detailBroken = false
+    drawnBox = null
+    drawing = null
+    drawStart = null
     if (!id) {
       choiceSku = ''
       return
@@ -77,6 +86,56 @@
     }
   })
 
+  function framePoint(event) {
+    const r = stageEl.getBoundingClientRect()
+    const clamp = (v) => Math.min(100, Math.max(0, v))
+    return { x: clamp(((event.clientX - r.left) / r.width) * 100), y: clamp(((event.clientY - r.top) / r.height) * 100) }
+  }
+
+  function startDraw(event) {
+    if (saving || event.button !== 0) return
+    event.preventDefault()
+    stageEl.setPointerCapture(event.pointerId)
+    drawStart = framePoint(event)
+    drawing = { ...drawStart, w: 0, h: 0 }
+  }
+
+  function moveDraw(event) {
+    if (!drawStart) return
+    const p = framePoint(event)
+    drawing = {
+      x: Math.min(drawStart.x, p.x),
+      y: Math.min(drawStart.y, p.y),
+      w: Math.abs(p.x - drawStart.x),
+      h: Math.abs(p.y - drawStart.y),
+    }
+  }
+
+  function endDraw() {
+    if (!drawStart) return
+    // A click or a tiny drag is not a box; keep the previous one.
+    if (drawing && drawing.w >= 1 && drawing.h >= 1) {
+      const r = (v) => Math.round(v * 100) / 100
+      drawnBox = { x: r(drawing.x), y: r(drawing.y), w: r(drawing.w), h: r(drawing.h) }
+    }
+    drawStart = null
+    drawing = null
+  }
+
+  async function noProduct() {
+    if (!selected || saving) return
+    const target = selected
+    saving = true
+    try {
+      await resolveReview(target, { action: 'no_product' })
+      selectedId = app.review[0]?.id ?? null
+    } catch (error) {
+      toast(error.message ?? 'Could not save scan.')
+    } finally {
+      saving = false
+    }
+  }
+
   function reasonLabel(reason) {
     return REASON_LABELS[reason] ?? 'Low confidence'
   }
@@ -86,7 +145,7 @@
     const target = selected
     saving = true
     try {
-      await resolveReview(target, { action: 'approve', sku: choiceSku })
+      await resolveReview(target, { action: 'approve', sku: choiceSku, box: drawnBox })
       selectedId = app.review[0]?.id ?? null
     } catch (error) {
       toast(error.message ?? 'Could not save correction.')
@@ -185,7 +244,10 @@
       <div class="list-footer">
         <span class="footer-count tnum">Showing {visible.length} of {sorted.length} items</span>
         {#if sorted.length > pageSize}
-          <button class="next-btn" onclick={() => (page = (page + 1) % pages)}>Next items</button>
+          <span class="pager">
+            <button class="next-btn" onclick={() => (page = (page - 1 + pages) % pages)}>Previous items</button>
+            <button class="next-btn" onclick={() => (page = (page + 1) % pages)}>Next items</button>
+          </span>
         {/if}
       </div>
     </div>
@@ -203,22 +265,40 @@
 
         <div class="image-area">
           {#if selected.imageUrl && !detailBroken}
-            <div class="frame-stage">
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="frame-stage"
+              bind:this={stageEl}
+              onpointerdown={startDraw}
+              onpointermove={moveDraw}
+              onpointerup={endDraw}
+              onpointercancel={endDraw}
+            >
               <img
                 class="frame-img"
                 src={selected.imageUrl}
                 alt="Captured scan {selected.capture}"
+                draggable="false"
                 onerror={() => (detailBroken = true)}
               />
-              {#if hasBox}
+              {#if shownBox}
                 <div
                   class="frame-box"
-                  style="left: {selected.box.x}%; top: {selected.box.y}%; width: {selected.box.w}%; height: {selected.box.h}%"
+                  class:edited={drawing || drawnBox}
+                  style="left: {shownBox.x}%; top: {shownBox.y}%; width: {shownBox.w}%; height: {shownBox.h}%"
                 >
-                  <span class="frame-box-tag tnum">{Number(selected.match ?? 0).toFixed(0)}%</span>
+                  <span class="frame-box-tag tnum">
+                    {drawing || drawnBox ? 'Your box' : `${Number(selected.match ?? 0).toFixed(0)}%`}
+                  </span>
                 </div>
               {/if}
             </div>
+            <span class="draw-hint">
+              Drag on the image to redraw the box tightly around one product.
+              {#if drawnBox}
+                <button class="link-btn" onclick={() => (drawnBox = null)} disabled={saving}>Reset to model box</button>
+              {/if}
+            </span>
           {:else}
             <div class="capture-card">
               <ProductArt kind={selected.art ?? 'box'} width={44} height={58} />
@@ -251,6 +331,14 @@
           <button
             class="btn-line dismiss-btn"
             disabled={saving}
+            onclick={noProduct}
+            title="Nothing to sell in this frame (hand, bag, empty counter): teach the model to ignore it"
+          >
+            No product
+          </button>
+          <button
+            class="btn-line dismiss-btn"
+            disabled={saving}
             onclick={dismiss}
             title="Remove false positive without adding to training data"
           >
@@ -262,7 +350,7 @@
           <span class="info-icon"><Icon name="info" size={15} /></span>
           <span class="info-text">
             {app.settings.useCorrections
-              ? 'Confirmed scans are queued in YOLO format for the next retraining run.'
+              ? 'Confirmed scans and “No product” frames are queued for the next retraining run. Dismiss keeps nothing.'
               : 'Training from corrections is turned off in Settings.'}
           </span>
         </div>
@@ -447,6 +535,10 @@
     line-height: 1.35;
     color: var(--muted);
   }
+  .pager {
+    display: flex;
+    gap: 14px;
+  }
   .next-btn {
     font-size: 11.5px;
     line-height: 1.35;
@@ -488,7 +580,7 @@
   .image-area {
     flex: 1;
     min-height: 120px;
-    max-height: clamp(148px, 23vh, 230px);
+    max-height: clamp(170px, 28vh, 280px); /* room to redraw the box */
     margin-top: clamp(8px, 1.3vh, 16px);
     padding: 10px;
     background: var(--bg);
@@ -526,6 +618,29 @@
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
     pointer-events: none;
+  }
+  .frame-stage {
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+  }
+  .frame-box.edited {
+    border-style: dashed;
+  }
+  .draw-hint {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+  }
+  .link-btn {
+    border: none;
+    background: none;
+    padding: 0 0 0 4px;
+    font: inherit;
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
   }
   .frame-box-tag {
     position: absolute;

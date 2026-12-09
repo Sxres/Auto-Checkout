@@ -457,6 +457,7 @@
         <span class="footer-count tnum">{footerSummary}</span>
         {#if pages > 1}
           <nav class="pagination" aria-label="Product catalog pages">
+            <button class="page-btn" aria-label="Previous page" disabled={page === 0} onclick={() => goToPage(page - 1)}>‹</button>
             {#each pageItems as item}
               {#if item === '…'}
                 <span class="page-ellipsis" aria-hidden="true">…</span>
@@ -472,6 +473,7 @@
                 </button>
               {/if}
             {/each}
+            <button class="page-btn" aria-label="Next page" disabled={page === pages - 1} onclick={() => goToPage(page + 1)}>›</button>
           </nav>
         {/if}
       </div>
@@ -872,6 +874,10 @@
     background: var(--accent);
     color: var(--accent-ink);
     border-color: var(--accent);
+  }
+  .page-btn:disabled {
+    opacity: 0.35;
+    pointer-events: none;
   }
   .page-ellipsis {
     min-width: 24px;

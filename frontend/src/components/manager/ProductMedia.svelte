@@ -6,6 +6,7 @@
     listCaptures,
     getCachedCaptures,
     captureImageUrl,
+    fetchCaptureBox,
     framesSupported,
     preloadImage,
     THUMB_WIDTH,
@@ -30,6 +31,8 @@
   let strip = $state()
   let stripReady = $state(false)
   let heroImg = $state()
+  let box = $state(null) // annotator box for the current frame, YOLO-normalized
+  let dims = $state(null) // the hero frame's natural size, for the box overlay's viewBox
 
   let selected = $derived(captures.find((c) => c.capture_id === selectedId) ?? null)
   let images = $derived(selected?.images ?? [])
@@ -148,6 +151,21 @@
     }
   })
 
+  $effect(() => {
+    box = null
+    if (!selected || !current) return
+    let live = true
+    fetchCaptureBox(selected.capture_id, current).then((b) => {
+      if (live) box = b
+    })
+    return () => (live = false)
+  })
+
+  function heroLoaded() {
+    dims = { w: heroImg.naturalWidth, h: heroImg.naturalHeight }
+    stripReady = true
+  }
+
   onMount(() => {
     load()
   })
@@ -200,9 +218,20 @@
         alt="Frame {current}"
         fetchpriority="high"
         decoding="async"
-        onload={() => (stripReady = true)}
+        onload={heroLoaded}
         onerror={() => (stripReady = true)}
       />
+      {#if box && dims}
+        <!-- Same viewBox + meet as the image's object-fit: contain, so the box lines up with the letterboxed frame. -->
+        <svg class="preview-box" viewBox="0 0 {dims.w} {dims.h}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+          <rect
+            x={(box.cx - box.w / 2) * dims.w}
+            y={(box.cy - box.h / 2) * dims.h}
+            width={box.w * dims.w}
+            height={box.h * dims.h}
+          />
+        </svg>
+      {/if}
       <button class="nav prev" disabled={index === 0} onclick={() => step(-1)} aria-label="Previous frame">
         <span class="flip"><Icon name="chevronRight" size={18} /></span>
       </button>
@@ -306,6 +335,19 @@
     height: 100%;
     object-fit: contain;
     display: block;
+  }
+  .preview-box {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .preview-box rect {
+    fill: color-mix(in srgb, var(--accent) 12%, transparent);
+    stroke: var(--accent);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
   }
   .nav {
     position: absolute;
