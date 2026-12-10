@@ -128,6 +128,7 @@ docker run -d \
   -e AVC_MODEL_PATH="gs://$BUCKET_NAME/models/latest.json" \
   -e AVC_CORS_ORIGINS="$CORS_ORIGINS" \
   -e AVC_CONF_THRESHOLD="0.35" \
+  -e AVC_OPENVINO=1 \
   -e AVC_ACTIVITY_FILE=/run/avc-idle/last-detection \
   -e AVC_PUBLISH_METRICS=1 \
   -v /var/cache/avc-models:/tmp/avc-models \
