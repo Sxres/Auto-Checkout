@@ -250,7 +250,7 @@
     margin-left: 12px;
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--side-ink);
     white-space: nowrap;
     overflow: hidden;
@@ -289,7 +289,7 @@
     border-radius: 7px;
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--side-ink);
     transition: background-color 0.12s ease;
   }
@@ -306,7 +306,7 @@
     margin-top: clamp(16px, 2.8vh, 30px);
     font-size: 11px;
     line-height: 1.3;
-    font-weight: 600;
+    font-weight: 500;
     letter-spacing: 1.2px;
     text-transform: uppercase;
     color: var(--side-muted);
@@ -348,13 +348,13 @@
   }
   .nav-item.active .nav-label {
     color: var(--accent-ink);
-    font-weight: 700;
+    font-weight: 500;
   }
   .nav-badge {
     margin-left: auto;
     font-size: 12px;
     line-height: 1.3;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--side-muted);
   }
   .nav-item.active .nav-badge {
@@ -404,7 +404,7 @@
   .status-title {
     font-size: 12px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--side-ink);
     white-space: nowrap;
   }
@@ -448,7 +448,7 @@
   .mgr-name {
     font-size: 14px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--side-ink);
   }
   .mgr-sub {
@@ -499,7 +499,7 @@
     text-underline-offset: 3px;
   }
   .crumb-page {
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.35;
     color: var(--ink);
     white-space: nowrap;

@@ -5,6 +5,9 @@
   import PageBackdrop from '../lib/PageBackdrop.svelte'
   import ThemePicker from '../lib/ThemePicker.svelte'
   import ManagerPinModal from './ManagerPinModal.svelte'
+  import DemoVideoModal from './DemoVideoModal.svelte'
+  import demoVideoUrl from '../../../docs/demo.mp4'
+  import demoPosterUrl from '../assets/demo-poster.jpg'
   import { THEMES } from '../lib/themes.js'
   import {
     app,
@@ -117,10 +120,36 @@
   let activeLoopId = $state('swipe')
   const activeLoop = $derived(LOOP_STAGES.find((s) => s.id === activeLoopId) ?? LOOP_STAGES[0])
 
-  // Drop a demo video in frontend/public/demo.mp4 and set '/demo.mp4' here
-  const DEMO_VIDEO_SRC = ''
+  const DEMO_VIDEO_SRC = demoVideoUrl
+  let demoModalOpen = $state(false)
+  let previewVideoEl = $state()
+  let previewVisible = $state(true)
+  const prefersReducedMotion =
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  $effect(() => {
+    const vid = previewVideoEl
+    if (!vid) return
+    if (demoModalOpen || !previewVisible || prefersReducedMotion) {
+      vid.pause()
+    } else {
+      vid.play().catch(() => {})
+    }
+  })
 
   onMount(() => {
+    // Pause muted hero preview when scrolled offscreen
+    let videoObserver = null
+    if (typeof IntersectionObserver !== 'undefined' && previewVideoEl) {
+      videoObserver = new IntersectionObserver(
+        ([entry]) => {
+          previewVisible = entry.isIntersecting
+        },
+        { threshold: 0.15 },
+      )
+      videoObserver.observe(previewVideoEl)
+    }
+
     // Scroll spy for sticky navigation links
     let observer = null
     if (typeof IntersectionObserver !== 'undefined') {
@@ -151,12 +180,13 @@
 
     return () => {
       observer?.disconnect()
+      videoObserver?.disconnect()
     }
   })
 
   // Modifier-gated keyboard shortcuts (Alt+K / Alt+M) when no modal/menu is open (WCAG 2.1.4)
   $effect(() => {
-    if (app.managerGateOpen || mobileMenuOpen) return
+    if (app.managerGateOpen || mobileMenuOpen || demoModalOpen) return
     const onKey = (e) => {
       if (!e.altKey || e.metaKey || e.ctrlKey) return
       const tag = e.target?.tagName
@@ -415,10 +445,20 @@
           </button>
 
           <div class="hero-speech">
-            <h1 class="hero-title">Welcome to Auto Checkout!!</h1>
+            <h1 class="hero-title">
+              {#if app.theme === 'nord'}
+                I have no<br />limbs!!
+              {:else}
+                Welcome to<br />Auto Checkout!!
+              {/if}
+            </h1>
           </div>
           <span class="sr-only" aria-live="polite">
-            {burstId > 0 ? 'Byte cheers: Welcome to Auto Checkout!!' : ''}
+            {#if burstId > 0}
+              {app.theme === 'nord'
+                ? 'Byte yells: I have no limbs!!'
+                : 'Byte cheers: Welcome to Auto Checkout!!'}
+            {/if}
           </span>
         </div>
 
@@ -482,17 +522,33 @@
       </div>
 
       <div class="hero-aside">
-        <!-- Square demo video slot -->
-        <div class="demo-video-slot" role="region" aria-label="Demo video">
+        <!-- Clickable demo video preview (opens full-resolution lightbox) -->
+        <button
+          type="button"
+          class="demo-video-slot"
+          onclick={() => (demoModalOpen = true)}
+          aria-label="Play Auto Vision Checkout demo video in full size"
+        >
           {#if DEMO_VIDEO_SRC}
             <video
+              bind:this={previewVideoEl}
               class="demo-video"
               src={DEMO_VIDEO_SRC}
-              controls
+              poster={demoPosterUrl}
+              autoplay={!prefersReducedMotion}
               playsinline
               muted
               loop
+              preload="metadata"
+              aria-hidden="true"
             ></video>
+            <span class="demo-video-scrim" aria-hidden="true"></span>
+            <span class="demo-play-overlay" aria-hidden="true">
+              <span class="demo-play-circle">
+                <Icon name="play" size={20} fill />
+              </span>
+            </span>
+            <span class="demo-duration-pill tnum" aria-hidden="true">Watch demo · 0:44</span>
           {:else}
             <div class="demo-video-placeholder">
               <span class="demo-play-circle" aria-hidden="true">
@@ -501,7 +557,7 @@
               <span class="demo-video-label">Demo video</span>
             </div>
           {/if}
-        </div>
+        </button>
       </div>
     </section>
 
@@ -729,7 +785,7 @@
                 <span class="io-lbl">Input</span>
                 <span class="io-val">{activeLoop.input}</span>
               </div>
-              <span class="io-arrow" aria-hidden="true"><Icon name="arrowRight" size={14} /></span>
+              <span class="io-arrow" aria-hidden="true"><Icon name="arrowRight" size={13} /></span>
               <div class="io-cell">
                 <span class="io-lbl">Output</span>
                 <span class="io-val">{activeLoop.output}</span>
@@ -783,6 +839,10 @@
   {#if app.managerGateOpen}
     <ManagerPinModal onclose={closeManagerGate} />
   {/if}
+
+  {#if demoModalOpen && DEMO_VIDEO_SRC}
+    <DemoVideoModal src={DEMO_VIDEO_SRC} poster={demoPosterUrl} onclose={() => (demoModalOpen = false)} />
+  {/if}
 </div>
 
 <style>
@@ -807,7 +867,7 @@
     border: 1px solid var(--accent);
     color: var(--ink);
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 500;
     text-decoration: none;
     box-shadow: var(--shadow-md);
     transition: top 0.15s ease;
@@ -845,7 +905,7 @@
   }
   .brand-name {
     font-size: 15px;
-    font-weight: 800;
+    font-weight: 600;
     letter-spacing: -0.025em;
     color: var(--ink);
     white-space: nowrap;
@@ -867,7 +927,7 @@
     padding: 0 12px;
     border-radius: 8px;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--muted);
     text-decoration: none;
     white-space: nowrap;
@@ -932,7 +992,7 @@
     padding: 0 12px;
     border-radius: 10px;
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
     text-decoration: none;
     transition: background-color 0.14s ease;
@@ -960,7 +1020,7 @@
   }
   .drawer-label {
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--muted);
   }
   .drawer-theme-list {
@@ -978,7 +1038,7 @@
     background: var(--surface-raised);
     border: 1px solid var(--border);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--ink);
   }
   .drawer-theme-btn.selected {
@@ -1047,9 +1107,11 @@
   }
   .hero-speech {
     position: relative;
-    flex: 1;
+    flex: 0 1 auto;
+    width: fit-content;
+    max-width: 100%;
     min-width: 0;
-    padding: 18px 22px;
+    padding: 18px 24px;
     border-radius: 16px;
     background: var(--panel-inset);
     border: 1px solid var(--border);
@@ -1069,17 +1131,16 @@
   .hero-title {
     font-size: clamp(26px, 3vw, 40px);
     line-height: 1.08;
-    font-weight: 800;
+    font-weight: 600;
     letter-spacing: -0.03em;
     color: var(--ink);
-    text-wrap: balance;
   }
   .hero-sub {
     margin-top: 18px;
     max-width: 52ch;
     font-size: clamp(15px, 1.25vw, 17px);
     line-height: 1.6;
-    font-weight: 450;
+    font-weight: 400;
     color: var(--muted);
     text-wrap: pretty;
   }
@@ -1093,7 +1154,7 @@
     line-height: 1.45;
   }
   .hero-credit {
-    font-weight: 600;
+    font-weight: 500;
     color: var(--ink);
   }
   .hero-repo-link {
@@ -1104,7 +1165,7 @@
     padding: 0 10px;
     margin-left: -10px;
     border-radius: 8px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
     text-decoration: underline;
     text-decoration-color: var(--border-strong);
@@ -1171,13 +1232,13 @@
   }
   .spec-val {
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--ink);
   }
   .spec-lbl {
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 400;
     color: var(--muted);
   }
 
@@ -1200,7 +1261,7 @@
     left: 50%;
     top: 50%;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 500;
     animation: burstOut 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
   .bp1 {
@@ -1245,24 +1306,58 @@
     }
   }
 
-  /* Square demo video slot */
+  /* Clickable 16:9 demo video preview */
   .demo-video-slot {
+    position: relative;
     width: 100%;
-    max-width: 390px;
-    aspect-ratio: 1 / 1;
+    max-width: 480px;
+    aspect-ratio: 16 / 9;
     margin-left: auto;
+    padding: 0;
     border-radius: 14px;
     background: var(--panel-inset);
     border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
     overflow: hidden;
     display: grid;
     place-items: center;
+    cursor: pointer;
+    transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.16s ease, box-shadow 0.18s ease;
+  }
+  .demo-video-slot:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-md);
+  }
+  .demo-video-slot:active {
+    transform: translateY(0) scale(0.99);
+  }
+  .demo-video-slot:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
   }
   .demo-video {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+  .demo-video-scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(16, 20, 16, 0.14);
+    transition: background-color 0.18s ease;
+    pointer-events: none;
+  }
+  .demo-video-slot:hover .demo-video-scrim {
+    background: rgba(16, 20, 16, 0.24);
+  }
+  .demo-play-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
   }
   .demo-video-placeholder {
     display: flex;
@@ -1278,15 +1373,36 @@
     height: 56px;
     padding-left: 3px;
     border-radius: 50%;
-    background: var(--panel-bg);
-    border: 1px solid var(--border);
-    color: var(--ink);
+    background: rgba(23, 25, 22, 0.84);
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    color: #f4f6f1;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
     display: grid;
     place-items: center;
+    transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.16s ease;
+  }
+  .demo-video-slot:hover .demo-play-circle {
+    transform: scale(1.07);
+    background: var(--accent);
+    border-color: transparent;
+  }
+  .demo-duration-pill {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: rgba(23, 25, 22, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #f4f6f1;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    pointer-events: none;
   }
   .demo-video-label {
     font-size: 13.5px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--muted);
   }
 
@@ -1297,7 +1413,7 @@
   .section-title {
     font-size: clamp(24px, 2.8vw, 34px);
     line-height: 1.15;
-    font-weight: 800;
+    font-weight: 600;
     letter-spacing: -0.025em;
     color: var(--ink);
     text-wrap: balance;
@@ -1352,7 +1468,7 @@
   .wf-title {
     margin-top: 18px;
     font-size: 17px;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.3;
     letter-spacing: -0.015em;
   }
@@ -1372,7 +1488,7 @@
   .wf-tag {
     font-family: var(--mono);
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--muted);
   }
 
@@ -1446,7 +1562,7 @@
   }
   .bento-title {
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.3;
     letter-spacing: -0.01em;
   }
@@ -1477,7 +1593,7 @@
   }
   .ms-lbl {
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 400;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
@@ -1485,7 +1601,7 @@
   }
   .ms-val {
     font-size: 19px;
-    font-weight: 800;
+    font-weight: 600;
     color: var(--ink);
   }
   .ms-val.warn {
@@ -1523,7 +1639,7 @@
   }
   .ws-name {
     font-size: 12.5px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
     line-height: 1.25;
   }
@@ -1550,7 +1666,7 @@
     margin: -8px 0 -8px -12px;
     border-radius: 8px;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
     transition: gap 0.16s ease, background-color 0.15s ease;
   }
@@ -1581,7 +1697,7 @@
     background: var(--panel-bg);
     border: 1px solid var(--border);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--muted);
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
@@ -1622,7 +1738,7 @@
     color: var(--green);
     font-family: var(--mono);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 600;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1630,7 +1746,7 @@
   }
   .wiz-name {
     font-size: 13.5px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
   }
   .wiz-note {
@@ -1668,7 +1784,7 @@
     background: var(--panel-bg);
     border: 1px solid var(--border);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--muted);
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
@@ -1702,7 +1818,7 @@
   }
   .loop-panel-title {
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ink);
   }
   .loop-panel-badge {
@@ -1712,7 +1828,7 @@
     color: var(--green);
     font-family: var(--mono);
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 500;
   }
   .loop-panel-desc {
     font-size: 13px;
@@ -1720,33 +1836,47 @@
     color: var(--muted);
   }
   .loop-io {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding-top: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: 10px;
+    padding-top: 12px;
     border-top: 1px solid var(--border);
   }
   .io-cell {
-    flex: 1;
     min-width: 0;
+    padding: 9px 11px;
+    border-radius: 9px;
+    background: var(--panel-inset);
+    border: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    justify-content: center;
+    gap: 3px;
   }
   .io-lbl {
     font-size: 10.5px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--muted);
   }
   .io-val {
     font-family: var(--mono);
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 11.5px;
+    line-height: 1.35;
+    font-weight: 500;
     color: var(--ink);
   }
   .io-arrow {
+    align-self: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--panel-inset);
+    border: 1px solid var(--border);
     color: var(--muted);
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
   }
 
@@ -1771,7 +1901,7 @@
   .arch-title {
     font-size: clamp(20px, 2.2vw, 26px);
     line-height: 1.2;
-    font-weight: 800;
+    font-weight: 600;
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
@@ -1817,7 +1947,7 @@
   }
   .pipe-title {
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
   }
   .pipe-sub {
@@ -1840,7 +1970,7 @@
     border: 1px solid var(--border);
     font-family: var(--mono);
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--muted);
   }
 
@@ -1980,8 +2110,9 @@
       font-size: 12px !important;
     }
     .hero-speech {
-      width: 100%;
-      padding: 15px 16px;
+      width: fit-content;
+      max-width: 100%;
+      padding: 15px 18px;
     }
     .hero-speech::before {
       left: 36px;
@@ -1996,11 +2127,11 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .loop-io {
-      flex-direction: column;
-      align-items: flex-start;
+      grid-template-columns: 1fr;
       gap: 8px;
     }
     .io-arrow {
+      justify-self: center;
       transform: rotate(90deg);
     }
 

@@ -271,7 +271,7 @@
     font-family: var(--font);
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--ink);
     text-align: left;
     transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
@@ -369,7 +369,7 @@
     background: var(--chip);
   }
   .select-opt.selected {
-    font-weight: 600;
+    font-weight: 500;
   }
   .opt-label {
     flex: 1;

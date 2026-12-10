@@ -219,7 +219,7 @@
     border: 1px solid var(--border);
     color: var(--ink);
     font-family: var(--font);
-    font-weight: 700;
+    font-weight: 500;
     line-height: 1.25;
     flex-shrink: 0;
     transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
@@ -297,7 +297,7 @@
     padding: 6px 10px 7px;
     font-size: 11px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 500;
     letter-spacing: 0.7px;
     text-transform: uppercase;
     color: var(--muted);
@@ -327,7 +327,7 @@
     background: var(--chip);
   }
   .theme-opt.selected {
-    font-weight: 600;
+    font-weight: 500;
   }
   .opt-name {
     flex: 1;

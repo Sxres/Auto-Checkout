@@ -39,7 +39,7 @@
     margin-top: 20px;
     font-size: 42px;
     line-height: 1.15;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.6px;
     animation: fadeUp 0.4s ease 0.08s both;
   }
@@ -54,7 +54,7 @@
     margin-top: 18px;
     font-size: 30px;
     line-height: 1.2;
-    font-weight: 700;
+    font-weight: 600;
     animation: fadeUp 0.4s ease 0.24s both;
   }
   .again-btn {
@@ -71,7 +71,7 @@
     padding: 8px 16px;
     border-radius: 8px;
     font-size: 14px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--muted);
     transition: color 0.15s ease, background-color 0.15s ease;
     animation: fadeUp 0.4s ease 0.38s both;

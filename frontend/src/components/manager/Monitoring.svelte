@@ -220,7 +220,7 @@
     margin: 0 0 clamp(8px, 1.2vh, 12px);
     font-size: 16px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
     flex-shrink: 0;
   }
 
@@ -251,7 +251,7 @@
   .health-title {
     font-size: 16px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -290,7 +290,7 @@
   .row-value {
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 500;
     flex-shrink: 0;
   }
 
@@ -313,7 +313,7 @@
   .alerts-title {
     font-size: 17px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
   }
   .alerts-count {
     font-size: 13px;
@@ -372,7 +372,7 @@
   .alert-title {
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -397,7 +397,7 @@
     height: 26px;
     padding: 0 14px;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 500;
     justify-self: start;
     white-space: nowrap;
   }
@@ -438,7 +438,7 @@
     align-items: center;
     justify-content: center;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.2;
     color: var(--muted);
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;

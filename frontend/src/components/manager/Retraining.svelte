@@ -251,7 +251,7 @@
   .prep-title {
     font-size: 17px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
   }
   .prep-sub {
     margin-top: 6px;
@@ -281,7 +281,7 @@
     background: var(--chip);
     color: var(--ink);
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 500;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -300,7 +300,7 @@
   .step-title {
     font-size: 13px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 600;
   }
   .step-desc {
     font-size: 11.5px;
@@ -329,13 +329,13 @@
     font-size: 11px;
     line-height: 1.3;
     letter-spacing: 0.8px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--muted);
   }
   .dataset-value {
     font-size: 14px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -380,7 +380,7 @@
   .live-title {
     font-size: 13px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 600;
   }
   .live-pill {
     height: 24px;
@@ -390,7 +390,7 @@
   .live-v {
     font-size: clamp(20px, 2.4vh, 24px);
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.3px;
     white-space: nowrap;
     overflow: hidden;
@@ -415,7 +415,7 @@
   .live-row-value {
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 500;
   }
   .live-foot {
     display: flex;
@@ -437,7 +437,7 @@
   .tip-title {
     font-size: 16px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
   }
   .tip-row {
     display: flex;
@@ -478,7 +478,7 @@
   .history-title {
     font-size: 16px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
   }
   .history-count {
     font-size: 12px;
@@ -524,14 +524,14 @@
     text-overflow: ellipsis;
   }
   .hist-cell.strong {
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
   }
   .hist-pill {
     width: 100px;
     height: 24px;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 500;
   }
   .table.scroll {
     overflow-y: auto;

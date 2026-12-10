@@ -83,7 +83,7 @@
   .modal-title {
     font-size: 18px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
   }
   .modal-close {
     display: flex;

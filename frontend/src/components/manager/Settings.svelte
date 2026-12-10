@@ -257,12 +257,12 @@
   .card-title {
     font-size: 16px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
   }
   .small-title {
     font-size: 13px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 600;
   }
   .field-label {
     display: block;
@@ -275,7 +275,7 @@
     width: 100%;
     height: clamp(36px, 4.4vh, 42px);
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 500;
   }
   .select-wrap {
     position: relative;
@@ -284,7 +284,7 @@
   .toggle-title {
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 600;
   }
   .toggle-desc {
     font-size: 11.5px;
@@ -346,7 +346,7 @@
     margin-left: auto;
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 500;
   }
   .conn-btn {
     width: 100%;
@@ -438,7 +438,7 @@
   .note-title {
     font-size: 13px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 600;
   }
   .note-line {
     font-size: 11px;
@@ -455,7 +455,7 @@
   .form-label {
     display: block;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--muted);
     margin-bottom: 8px;
   }
@@ -465,7 +465,7 @@
   }
   .pin-input {
     letter-spacing: 6px;
-    font-weight: 700;
+    font-weight: 500;
   }
   .pin-error {
     font-size: 12px;

@@ -493,7 +493,7 @@
   }
   .wiz-name {
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .wiz-sku {
     font-size: 12px;
@@ -513,7 +513,7 @@
     background: var(--amber-bg);
     color: var(--amber);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .stepper {
@@ -531,7 +531,7 @@
     background: var(--chip);
     color: var(--muted);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 500;
     border: 2px solid transparent;
   }
   .step-dot.current {
@@ -606,7 +606,7 @@
     display: grid;
     place-items: center;
     font-size: 96px;
-    font-weight: 800;
+    font-weight: 600;
     color: var(--white);
     background: rgba(23, 23, 23, 0.35);
     animation: fadeIn 0.15s ease both;
@@ -623,7 +623,7 @@
     background: rgba(23, 23, 23, 0.6);
     color: var(--white);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 500;
     letter-spacing: 0.04em;
   }
   .rec-dot {
@@ -639,7 +639,7 @@
     background: rgba(23, 23, 23, 0.6);
     color: var(--white);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 500;
   }
   .rec-bar {
     position: absolute;
@@ -681,7 +681,7 @@
   }
   .brief-title {
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 600;
     margin-bottom: 3px;
   }
   .brief-instruction {
@@ -700,7 +700,7 @@
     align-items: center;
     gap: 8px;
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 600;
     margin-bottom: 16px;
     color: var(--green);
   }
@@ -721,7 +721,7 @@
   }
   .clip-label {
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
     min-width: 84px;
   }
   .clip-bar {
@@ -744,7 +744,7 @@
     gap: 5px;
     margin-left: auto;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
   }
   .clip-status.muted {
     color: var(--muted);
@@ -781,7 +781,7 @@
   }
   .discard-title {
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .discard-sub {
     font-size: 13px;

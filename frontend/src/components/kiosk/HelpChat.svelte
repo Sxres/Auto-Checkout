@@ -139,7 +139,7 @@
   }
   .chat-name {
     font-size: 14px;
-    font-weight: 700;
+    font-weight: 600;
   }
   .chat-role {
     font-size: 11px;
@@ -230,7 +230,7 @@
     border-radius: 999px;
     background: var(--surface);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--ink);
     transition: background 0.15s ease;
   }

@@ -65,7 +65,7 @@
   --shadow-lg: 0 20px 52px rgba(23, 23, 23, 0.30);
   --toggle-on: #171717;
   --toggle-knob: #e2e5de;
-  --font: 'Inter', system-ui, -apple-system, sans-serif;
+  --font: 'Geist', 'Inter', system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, monospace;
 }
 
@@ -518,6 +518,11 @@ input {
   caret-color: var(--accent);
 }
 
+strong,
+b {
+  font-weight: 600;
+}
+
 ::selection {
   background: var(--accent);
   color: var(--accent-ink);
@@ -569,7 +574,7 @@ ol {
   background: var(--accent);
   color: var(--accent-ink);
   border-radius: 8px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.2;
   transition: filter 0.15s ease, transform 0.08s ease, background-color 0.2s ease, color 0.2s ease;
 }
@@ -596,7 +601,7 @@ ol {
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.2;
   transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
 }
@@ -614,7 +619,7 @@ ol {
   justify-content: center;
   gap: 6px;
   border-radius: 999px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
 }
@@ -661,7 +666,7 @@ ol {
   border-radius: 8px;
   font-size: 13px;
   line-height: 1.35;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -717,7 +722,7 @@ ol {
 .empty-title {
   font-size: 14px;
   line-height: 1.35;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ink);
 }
 .empty-sub {

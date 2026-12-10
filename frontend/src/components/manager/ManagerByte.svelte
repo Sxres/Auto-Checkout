@@ -475,7 +475,7 @@
   .chat-name {
     font-size: 13.5px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ink);
   }
   .chat-role {
@@ -554,7 +554,7 @@
     border: 1px solid var(--border);
     background: var(--surface);
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--accent);
     transition: background-color 0.14s ease, border-color 0.14s ease;
   }
@@ -610,7 +610,7 @@
     background: var(--surface);
     font-size: 11.5px;
     line-height: 1.3;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--ink);
     transition: background-color 0.14s ease, border-color 0.14s ease;
   }
@@ -686,7 +686,7 @@
     border: 1px solid var(--toast-border);
     box-shadow: var(--shadow-sm);
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 500;
     white-space: nowrap;
     opacity: 0;
     transform: translateX(6px);
@@ -745,7 +745,7 @@
     color: var(--accent-ink);
     border: 2px solid var(--bg);
     font-size: 10px;
-    font-weight: 700;
+    font-weight: 500;
     display: inline-flex;
     align-items: center;
     justify-content: center;

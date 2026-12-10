@@ -141,8 +141,7 @@
     overscroll-behavior: contain;
     padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
     background: var(--scrim);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: color-mix(in srgb, var(--scrim) 82%, #000);
   }
 
   .gate {
@@ -183,7 +182,7 @@
   .gate-title {
     font-size: 19px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
   }
   .gate-sub {
     margin-top: 4px;
@@ -212,7 +211,7 @@
     margin-top: 22px;
     font-size: 11px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 500;
     letter-spacing: 1.1px;
     text-transform: uppercase;
     color: var(--muted);
@@ -248,7 +247,7 @@
   .pin-error {
     margin-top: 8px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--danger-text);
   }
 
@@ -264,7 +263,7 @@
     border: 1px solid var(--border);
     border-radius: 9px;
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
     display: flex;
     align-items: center;

@@ -418,7 +418,7 @@
   .card-title {
     font-size: 13px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .list-card {
@@ -497,7 +497,7 @@
   .row-name {
     font-size: 13px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
@@ -542,7 +542,7 @@
   .next-btn {
     font-size: 11.5px;
     line-height: 1.35;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--muted);
   }
   .next-btn:hover {
@@ -652,7 +652,7 @@
     color: var(--accent-ink);
     font-size: 10px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 500;
   }
   .capture-card {
     flex: 1;
@@ -693,7 +693,7 @@
   .suggested-name {
     font-size: 14px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 600;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;

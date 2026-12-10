@@ -106,7 +106,7 @@
   }
   .toast-action {
     color: var(--accent);
-    font-weight: 700;
+    font-weight: 500;
     font-size: 13px;
     line-height: 1.35;
     text-decoration: underline;

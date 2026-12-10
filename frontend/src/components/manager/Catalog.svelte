@@ -591,13 +591,13 @@
   .stat-value {
     font-size: clamp(20px, 2.4vh, 24px);
     line-height: 1.2;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.3px;
   }
   .stat-delta {
     font-size: 12px;
     line-height: 1.35;
-    font-weight: 600;
+    font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -739,7 +739,7 @@
   .name {
     font-size: 14px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
@@ -861,7 +861,7 @@
     align-items: center;
     justify-content: center;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.2;
     color: var(--muted);
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
@@ -893,7 +893,7 @@
   .form-label {
     display: block;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--muted);
     margin-bottom: 8px;
   }
@@ -937,7 +937,7 @@
   }
   .img-count {
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 500;
     margin-bottom: 4px;
   }
   .img-note {

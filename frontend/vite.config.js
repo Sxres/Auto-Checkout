@@ -17,6 +17,6 @@ export default defineConfig(({ mode }) => {
   }
   return {
     plugins: [svelte()],
-    server: { proxy, allowedHosts: ['.ts.net'] },
+    server: { proxy, allowedHosts: ['.ts.net'], fs: { allow: ['..'] } },
   }
 })

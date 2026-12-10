@@ -28,7 +28,7 @@
   .title {
     font-size: clamp(22px, 2.8vh, 28px);
     line-height: 1.2;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.3px;
     color: var(--ink);
   }

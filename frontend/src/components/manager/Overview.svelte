@@ -474,7 +474,7 @@
   }
   .health-alert {
     color: var(--amber);
-    font-weight: 600;
+    font-weight: 500;
   }
   .health-alert.quiet {
     color: var(--muted);
@@ -533,14 +533,14 @@
   .stat-value {
     font-size: clamp(20px, 2.4vh, 24px);
     line-height: 1.2;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.3px;
   }
   .stat-delta {
     display: block;
     font-size: 12px;
     line-height: 1.35;
-    font-weight: 600;
+    font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -573,7 +573,7 @@
   .card-title {
     font-size: 13px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .chart-card {
@@ -595,7 +595,7 @@
   .chart-title {
     font-size: 13px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 600;
   }
   .chart-range {
     font-size: 12px;
@@ -778,11 +778,11 @@
   }
   .tip-accent {
     color: var(--accent);
-    font-weight: 700;
+    font-weight: 500;
   }
   .tip-green {
     color: var(--green);
-    font-weight: 700;
+    font-weight: 500;
   }
 
   .x-axis {
@@ -804,7 +804,7 @@
   }
   .x-axis > span.active-label {
     color: var(--ink);
-    font-weight: 700;
+    font-weight: 500;
   }
   .chart-caption {
     margin-top: 8px;
@@ -889,7 +889,7 @@
     padding-left: 8px;
     font-size: 12.5px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
@@ -912,7 +912,7 @@
     color: var(--muted);
   }
   .strip-pct {
-    font-weight: 700;
+    font-weight: 500;
     color: var(--ink);
   }
   .uptime-strip {
@@ -1006,11 +1006,11 @@
     text-overflow: ellipsis;
   }
   .td.bold {
-    font-weight: 700;
+    font-weight: 500;
   }
   .status-text {
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 500;
   }
   .status-text.green {
     color: var(--green);

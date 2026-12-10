@@ -417,7 +417,7 @@
     color: var(--det-ink);
     border-radius: 8px;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 500;
     line-height: 1.25;
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
     animation: popIn 0.3s ease both;
@@ -445,7 +445,7 @@
     max-width: 480px;
     font-size: 24px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
     color: var(--cam-ink);
   }
   .video-sub {
@@ -475,7 +475,7 @@
   .kiosk-name {
     font-size: 12px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 500;
     color: var(--cam-ink);
   }
   .cam-state {
@@ -518,7 +518,7 @@
     box-shadow: var(--shadow-sm);
     color: var(--ink);
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 500;
     line-height: 1.3;
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
@@ -557,7 +557,7 @@
   .cart-title {
     font-size: 18px;
     line-height: 1.25;
-    font-weight: 700;
+    font-weight: 600;
   }
   .cart-count {
     font-size: 13px;
@@ -596,7 +596,7 @@
     max-width: calc(100% - 148px);
     font-size: 16px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -607,7 +607,7 @@
     top: 0;
     font-size: 18px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 500;
   }
   .step-btn {
     position: absolute;
@@ -674,7 +674,7 @@
   .total-value {
     font-size: 28px;
     line-height: 1.2;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.5px;
     animation: tick 0.25s ease both;
   }
@@ -735,7 +735,7 @@
   }
   .help-label {
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 500;
     line-height: 1.3;
   }
   .byte-corner {
@@ -762,7 +762,7 @@
     background: var(--surface);
     color: var(--ink);
     font-size: 14px;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.35;
     box-shadow: var(--shadow-md);
   }
@@ -823,7 +823,7 @@
   .modal-title {
     font-size: 28px;
     line-height: 1.2;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.3px;
   }
   .modal-sub {
@@ -857,7 +857,7 @@
   .line-price {
     font-size: 18px;
     line-height: 1.35;
-    font-weight: 700;
+    font-weight: 500;
     flex-shrink: 0;
   }
   .modal-total {
@@ -870,12 +870,12 @@
   .modal-total-label {
     font-size: 20px;
     line-height: 1.3;
-    font-weight: 700;
+    font-weight: 500;
   }
   .modal-total-value {
     font-size: 30px;
     line-height: 1.2;
-    font-weight: 700;
+    font-weight: 600;
   }
   .modal-actions {
     margin-top: 28px;
