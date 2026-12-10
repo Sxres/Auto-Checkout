@@ -101,6 +101,7 @@ details.
 | Local RTX 4060 (laptop) | ~90 ms (incl. frame + HTTP) | ~200 ms (`VOTE_TO_ADD=1.5`) | ~11 req/s | Measured in #8 (`POLL_MS=80`, 640px edge) |
 | Compute Engine L4 (`us-central1-c`) | ~240 ms (cold single-shot; ~26 ms RTT) | _not measured_ | _not measured_ | #21 box, replaced by the CPU VM in #28 |
 | Compute Engine `c3-standard-8` CPU (`us-central1-a`) | 130 ms p50, 149 ms p90 (50 sequential requests, ~50 ms RTT) | ~300–400 ms estimated (2–3 frames to reach the 1.5 vote) | ~7.5 req/s | #28, 640×360 JPEG from a laptop; a new connection per request |
+| `c3-standard-8` CPU, inference only (Xeon 8481C) | torch 50 ms; OpenVINO 16 ms p50, 17 ms p90 | — | torch 17, OpenVINO 62 frames/s (2 threads, one lock) | 2026-12-09, model 20261209T223006Z, 49 swipe frames; enough for 4 kiosks at 15 fps |
 | Laptop CPU, OpenVINO (`AVC_OPENVINO=1`) | 30 ms p50, 38 ms p90 (local, 15 fps stream, ≤3 in flight) | — | ~33 req/s | 70 swipe clips replayed: 63 right / 5 wrong / 2 rescan; torch on the same CPU: 47 ms a frame |
 
 ## Monitoring (issue #27)

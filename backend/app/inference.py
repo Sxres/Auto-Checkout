@@ -62,8 +62,8 @@ def conf_threshold() -> float:
 
 
 def use_openvino() -> bool:
-    # CPU box: serve an OpenVINO export of the checkpoint. 23 ms vs 47 ms a frame on a laptop CPU with the
-    # same swipe outcomes (64/70 right at 15 fps). The export must keep dynamic shapes: a fixed 640x640
+    # CPU box: serve an OpenVINO export of the checkpoint. 16 ms vs 50 ms a frame on the c3-standard-8 with
+    # the same swipe outcomes (64/70 right at 15 fps). The export must keep dynamic shapes: a fixed 640x640
     # input letterboxes 16:9 frames differently from torch and charged 3 more swipes wrong.
     return os.environ.get("AVC_OPENVINO", "").lower() in ("1", "true", "yes")
 
