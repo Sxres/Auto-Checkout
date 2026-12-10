@@ -631,6 +631,17 @@ export function setQty(key, delta) {
   if (item.qty <= 0) removeItem(key)
 }
 
+// Set an exact quantity (used by the cart dropdown); 0 or less removes the item.
+export function setQuantity(key, qty) {
+  const item = app.cart.find((i) => i.key === key)
+  if (!item) return
+  const next = Math.floor(Number(qty))
+  if (!Number.isFinite(next) || next === item.qty) return
+  basketEdited = true
+  item.qty = next
+  if (item.qty <= 0) removeItem(key)
+}
+
 export function removeItem(key) {
   basketEdited = true
   const scan = lastScanByKey.get(key)

@@ -4,13 +4,14 @@
   import Mascot from '../../lib/Mascot.svelte'
   import ProductArt from '../../lib/ProductArt.svelte'
   import ThemePicker from '../../lib/ThemePicker.svelte'
+  import Select from '../../lib/Select.svelte'
   import HelpChat from './HelpChat.svelte'
   import {
     app,
     go,
     cartCount,
     cartTotal,
-    setQty,
+    setQuantity,
     removeItem,
     confirmCheckout,
     clearBasket,
@@ -19,6 +20,12 @@
   } from '../../lib/state.svelte.js'
   import { money } from '../../lib/data.js'
   import { focusDialog } from '../../lib/dialog.js'
+
+  const MAX_QTY = 20
+  const qtyOptions = (current) => {
+    const top = Math.max(MAX_QTY, current)
+    return Array.from({ length: top }, (_, i) => i + 1)
+  }
 
   let videoElement = $state()
   let cameraState = $state('idle')
@@ -261,9 +268,15 @@
               <span class="cart-thumb"><ProductArt kind={item.art} size={24} /></span>
               <span class="cart-name">{item.name}</span>
               <span class="cart-price tnum">{money(item.price * item.qty)}</span>
-              <button class="step-btn minus" onclick={() => setQty(item.key, -1)} aria-label="Decrease {item.name}">−</button>
-              <span class="cart-qty tnum">{item.qty}</span>
-              <button class="step-btn plus" onclick={() => setQty(item.key, 1)} aria-label="Increase {item.name}">+</button>
+              <div class="cart-qty">
+                <Select
+                  compact
+                  value={item.qty}
+                  options={qtyOptions(item.qty)}
+                  ariaLabel="Quantity for {item.name}"
+                  onchange={(qty) => setQuantity(item.key, qty)}
+                />
+              </div>
               <button class="remove-btn" onclick={() => removeItem(item.key)}>Remove</button>
             </div>
           {/each}
@@ -609,32 +622,12 @@
     line-height: 1.3;
     font-weight: 500;
   }
-  .step-btn {
-    position: absolute;
-    top: 32px;
-    font-size: 20px;
-    line-height: 1.1;
-    color: var(--ink);
-    padding: 2px 6px;
-    border-radius: 6px;
-  }
-  .step-btn:hover {
-    background: var(--chip);
-  }
-  .step-btn.minus {
-    left: 54px;
-  }
-  .step-btn.plus {
-    left: 122px;
-  }
   .cart-qty {
     position: absolute;
-    left: 96px;
-    top: 34px;
-    width: 22px;
-    text-align: center;
-    font-size: 16px;
-    line-height: 1.25;
+    left: 52px;
+    top: 30px;
+    width: 76px;
+    height: 34px;
   }
   .remove-btn {
     position: absolute;
