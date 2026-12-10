@@ -18,7 +18,7 @@ rather than failing at import time.
 | `AVC_MODEL_POLL_SECONDS` | `60` | Poll interval when `AVC_MODEL_PATH` points to `latest.json` |
 | `AVC_MODEL_CACHE_DIR` | `<tmp>/avc-models` | Local disk directory for weights downloaded from `latest.json` |
 | `AVC_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed kiosk origins |
-| `AVC_PUBLISH_METRICS` | _(unset)_ | `1` on the recognition VM: publish telemetry to `monitoring/recognizer.json` every 30 s (#27) |
+| `AVC_PUBLISH_METRICS` | _(unset)_ | `1`: publish telemetry to `monitoring/recognizer.json` every 30 s (#27). Off on the recognition VM: its service account is read-only |
 | `AVC_LOW_CONFIDENCE` | `0.6` | A product scan whose best box scores below this counts as low-confidence |
 | `AVC_ALERT_API_P95_MS` | `1000` | Alert when API p95 latency exceeds this |
 | `AVC_ALERT_ERROR_RATE_PCT` | `5` | Alert when the API 5xx rate exceeds this |
@@ -112,8 +112,9 @@ time, and the low-confidence scan rate (scans with no detections are the kiosk i
 `GET /metrics/summary` returns that window; `/health` is unchanged and touches nothing.
 
 The recognition VM's `:8000` is firewalled to `allowed_cidrs`, so Cloud Run cannot poll it. Instead the
-VM (`AVC_PUBLISH_METRICS=1`) writes its summary to `monitoring/recognizer.json` in the bucket every
-30 s, and the capture API reads it. A snapshot older than 90 s means the recognizer is offline.
+VM can write its summary to `monitoring/recognizer.json` in the bucket every 30 s (`AVC_PUBLISH_METRICS=1`)
+for the capture API to read; a snapshot older than 90 s means the recognizer is offline. It is off on the
+VM: the `avc-recognize` service account only reads the bucket (`infra/main.tf`), so writes failed with 403.
 
 | Endpoint | Purpose |
 | --- | --- |
