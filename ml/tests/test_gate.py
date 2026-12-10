@@ -119,7 +119,7 @@ def test_decide_first_model_and_edge_rules():
     assert not ok and any("NEW-001" in r for r in reasons)
 
 
-def at_kiosk_rate(*tops, step=91):
+def at_kiosk_rate(*tops, step=67):
     return [(i * step, top) for i, top in enumerate(tops)]
 
 
@@ -131,10 +131,10 @@ def test_charge_first_sku_to_reach_the_vote():
 
 
 def test_charge_votes_reset_after_the_frame_is_empty_long_enough():
-    # 5 empty frames 91 ms apart span 364 ms: votes kept. 6 span 455 ms: votes cleared, like REARM_EMPTY_MS.
+    # 7 empty frames 67 ms apart span 402 ms: votes kept. 8 span 469 ms: votes cleared, like REARM_EMPTY_MS.
     hit = ("A", 0.9)
-    assert gate.charge(at_kiosk_rate(hit, hit, *[None] * 5, hit)) == "A"
-    assert gate.charge(at_kiosk_rate(hit, hit, *[None] * 6, hit)) is None
+    assert gate.charge(at_kiosk_rate(hit, hit, *[None] * 7, hit)) == "A"
+    assert gate.charge(at_kiosk_rate(hit, hit, *[None] * 8, hit)) is None
 
 
 def test_val_metrics_reads_best_epoch_from_ultralytics_csv(tmp_path):

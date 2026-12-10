@@ -478,28 +478,37 @@ const SCAN_ERRORS = {
   image_too_large: 'The camera frame was too large. Please try scanning again.',
 }
 
-// Each frame's top box adds its confidence to its product, and the first to reach VOTE_TO_ADD
-// is charged. Higher VOTE_TO_ADD demands more sustained, confident agreement before charging,
-// so a fleeting false positive doesn't ring up.
-// The retrain gate (ml/scripts/gate.py) charges swipe clips the same way: change both together.
-const VOTE_TO_ADD = 2.0 // 2.5 left 7 of 25 swipe clips unrung at 11 fps; below 2.0 rescans turn into wrong charges (ml/README.md)
-// Time-based, not frame-count-based, so re-arming does not speed up with the poll rate
-// and a brief detection dropout cannot charge the same item twice. Also used by ml/scripts/gate.py.
+// Fallback for a recognition server without the server-side vote (backend/app/streams.py). Each frame's
+// top box adds its confidence to its product, and the first to reach VOTE_TO_ADD is charged; votes reset
+// once the frame has been empty for REARM_EMPTY_MS. Same rule as ml/scripts/swipe.py.
+// shortcut: delete the client vote once every recognition box runs the stream-aware /recognize.
+const VOTE_TO_ADD = 2.0
 const REARM_EMPTY_MS = 450
 const LOW_CONF_THRESHOLD = 0.6 // matches AVC_LOW_CONFIDENCE in backend/app/telemetry.py
 const REVIEW_COOLDOWN_MS = 10_000
 const REMOVED_SCAN_WINDOW_MS = 120_000
 
+// The kiosk sends ~15 frames a second with up to MAX_IN_FLIGHT awaiting replies; replies can come back
+// out of order, so only the newest frame's boxes are shown, but every reply's add is charged.
+const MAX_IN_FLIGHT = 3
+const newStreamId = () => (globalThis.crypto?.randomUUID?.() ?? `${Math.random()}`).replace(/[^a-z0-9]/gi, '').slice(0, 32)
+let streamId = newStreamId()
+let inFlight = 0
+let newestShownT = -Infinity
+let chargesSeen = 0 // the server's charge count for this stream
+
 let votes = new Map()
 let emptySince = null
 let charged = false
-let observing = false
 let lastError = null
 let swipeFlagged = false
 let lastReviewFlagAt = 0
 const lastScanByKey = new Map()
 
 function resetSwipe() {
+  streamId = newStreamId() // a fresh server-side vote; replies to the old stream are dropped
+  newestShownT = -Infinity
+  chargesSeen = 0
   votes.clear()
   emptySince = null
   charged = false
@@ -532,19 +541,51 @@ function addToBasket(item) {
   scannerBeep.play().catch(() => {})
 }
 
-export async function observe(frame) {
-  if (observing) return
-  observing = true
+function chargeScan(frame, detection, item) {
+  addToBasket(item)
+  lastScanByKey.set(item.key, { frame, detection, item, at: Date.now() })
+}
+
+// Quietly capture one uncertain frame per swipe (throttled) for human review.
+function flagForReview(frame, detection, item, reason) {
+  const nowMs = Date.now()
+  if (nowMs - lastReviewFlagAt < REVIEW_COOLDOWN_MS) return false
+  lastReviewFlagAt = nowMs
+  queueUncertainScan(frame, detection, item, reason)
+  return true
+}
+
+// t: the frame's capture time (performance.now()).
+export async function observe(frame, t) {
+  if (inFlight >= MAX_IN_FLIGHT) return
+  inFlight += 1
+  const stream = streamId
   try {
-    const result = await api.recognizeItems(frame)
+    const result = await api.recognizeItems(frame, { stream, t })
+    if (stream !== streamId) return // basket cleared or checkout restarted meanwhile
     lastError = null
+    if (result.skipped) return
+
+    const serverVote = 'skipped' in result
+    if (serverVote && result.add && result.charge > chargesSeen) {
+      chargesSeen = result.charge
+      chargeScan(frame, result.detections[0], result.add)
+    }
+    if (t < newestShownT) return // a newer frame's reply already came back
+    newestShownT = t
     app.detections = result.detections
     const top = result.items[0]
+    const topDet = result.detections[0]
+
+    if (serverVote) {
+      if (result.review) flagForReview(frame, topDet, top, result.review)
+      return
+    }
 
     if (!top) {
-      emptySince ??= performance.now()
+      emptySince ??= t
       // The item has left the frame, so the next swipe can be charged.
-      if (performance.now() - emptySince >= REARM_EMPTY_MS) {
+      if (t - emptySince >= REARM_EMPTY_MS) {
         votes.clear()
         charged = false
         swipeFlagged = false
@@ -555,40 +596,30 @@ export async function observe(frame) {
     emptySince = null
     if (charged) return
 
-    const topDet = result.detections[0]
     votes.set(top.key, (votes.get(top.key) ?? 0) + topDet.confidence)
 
-    // Quietly capture one uncertain frame per swipe (throttled) for human review.
-    const nowMs = Date.now()
-    if (!swipeFlagged && nowMs - lastReviewFlagAt >= REVIEW_COOLDOWN_MS) {
-      if (votes.size >= 2) {
-        swipeFlagged = true
-        lastReviewFlagAt = nowMs
-        queueUncertainScan(frame, topDet, top, 'ambiguous')
-      } else if (topDet.confidence < LOW_CONF_THRESHOLD) {
-        swipeFlagged = true
-        lastReviewFlagAt = nowMs
-        queueUncertainScan(frame, topDet, top, 'low_confidence')
-      }
+    if (!swipeFlagged) {
+      if (votes.size >= 2) swipeFlagged = flagForReview(frame, topDet, top, 'ambiguous')
+      else if (topDet.confidence < LOW_CONF_THRESHOLD) swipeFlagged = flagForReview(frame, topDet, top, 'low_confidence')
     }
 
     const leader = [...votes.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))
     if (leader[1] >= VOTE_TO_ADD) {
-      addToBasket(top)
-      lastScanByKey.set(top.key, { frame, detection: topDet, item: top, at: Date.now() })
+      chargeScan(frame, topDet, top)
       charged = true
       votes.clear()
     }
   } catch (error) {
+    if (stream !== streamId) return
     app.detections = []
-    // Polling repeats several times a second; only announce a change of failure.
+    // Frames go out ~15 times a second; only announce a change of failure.
     if (lastError !== error.code) {
       lastError = error.code
       toast(SCAN_ERRORS[error.code] ?? 'Recognition failed. Retrying…')
       api.reportFailure(app.kioskId, error.code ?? 'unknown') // one per failure episode, not per frame
     }
   } finally {
-    observing = false
+    inFlight -= 1
   }
 }
 

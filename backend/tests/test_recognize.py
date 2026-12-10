@@ -42,7 +42,7 @@ class FakePredictor:
         return self.detections
 
 
-def post(data, content_type="image/png", predictor=None):
+def post(data, content_type="image/png", predictor=None, form=None):
     async def run():
         if predictor is not None:
             app.dependency_overrides[require_predictor] = lambda: predictor
@@ -53,6 +53,7 @@ def post(data, content_type="image/png", predictor=None):
                 return await client.post(
                     "/recognize",
                     files={"file": ("frame.png", data, content_type)},
+                    data=form,
                 )
         finally:
             app.dependency_overrides.clear()
@@ -100,6 +101,10 @@ def test_no_detections_is_a_success():
         "items": [],
         "detections": [],
         "image": {"width": WIDTH, "height": HEIGHT},
+        "add": None,
+        "charge": 0,
+        "review": None,
+        "skipped": False,
     }
 
 
@@ -450,3 +455,42 @@ def test_publish_model_enforces_passed_gate_and_matching_checksum(tmp_path):
     assert report["gate"]["candidate_swipes"]["accuracy"] == 1.0
     assert report["val"]["mAP50-95"] == 0.81
     assert json.loads(store.get("models/latest.json")) == latest
+
+def stream_post(predictor, stream, t):
+    return post(png_bytes(), predictor=predictor, form={"stream": stream, "t": str(t)}).json()
+
+
+def test_stream_votes_server_side_and_charges_once_per_swipe():
+    from app import streams
+
+    streams.reset()
+    predictor = FakePredictor([RawDetection(0, 0.8, (64, 48, 192, 240))])
+    bodies = [stream_post(predictor, "k1", t) for t in (0, 67, 134, 201)]
+    # 0.8 x 3 >= 2.0: charged once (charge 1), repeated while in view so one lost reply doesn't lose it
+    assert [(b["add"] and b["add"]["sku"], b["charge"]) for b in bodies] == [
+        (None, 0),
+        (None, 0),
+        ("COKE-330", 1),
+        ("COKE-330", 1),
+    ]
+    assert post(png_bytes(), predictor=predictor).json()["add"] is None  # no stream: an old kiosk votes itself
+
+    # An older frame arriving after a newer one is skipped before inference.
+    calls = predictor.calls
+    assert stream_post(predictor, "k1", 100)["skipped"] and predictor.calls == calls
+
+    # The item leaves the frame for REARM_EMPTY_MS, then the next swipe charges again.
+    predictor.detections = []
+    for t in (300, 800):
+        stream_post(predictor, "k1", t)
+    predictor.detections = [RawDetection(0, 1.0, (64, 48, 192, 240))]
+    first, second = (stream_post(predictor, "k1", t) for t in (900, 967))
+    assert first["add"] is None and (second["add"]["sku"], second["charge"]) == ("COKE-330", 2)
+
+
+def test_stream_flags_one_low_confidence_frame_per_swipe():
+    from app import streams
+
+    streams.reset()
+    predictor = FakePredictor([RawDetection(0, 0.4, (64, 48, 192, 240))])
+    assert [stream_post(predictor, "k2", t)["review"] for t in (0, 67)] == ["low_confidence", None]

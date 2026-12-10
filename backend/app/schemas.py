@@ -51,3 +51,8 @@ class RecognizeResponse(BaseModel):
     items: list[Item]
     detections: list[Detection]
     image: ImageSize
+    # Only for frames sent with a stream id: the kiosk's swipe vote runs server-side (backend/app/streams.py).
+    add: Item | None = None  # the current swipe's charged product, repeated until it leaves the frame
+    charge: int = 0  # the stream's charge count: the kiosk adds `add` once per new count
+    review: str | None = None  # "ambiguous" or "low_confidence": worth sending this frame for review
+    skipped: bool = False  # a newer frame of the stream arrived first, so this one was not run

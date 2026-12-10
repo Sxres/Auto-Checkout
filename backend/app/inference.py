@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import threading
 from collections.abc import Callable
@@ -58,6 +59,17 @@ def conf_threshold() -> float:
     # High enough to drop spurious boxes on non-products; close-up product scans score ~0.45+.
     # The retrain gate (ml/scripts/gate.py) reads the same variable, so it charges swipes like the kiosk.
     return float(os.environ.get("AVC_CONF_THRESHOLD", "0.35"))
+
+
+def use_openvino() -> bool:
+    # CPU box: serve an OpenVINO export of the checkpoint. 16 ms vs 50 ms a frame on the c3-standard-8 with
+    # the same swipe outcomes (64/70 right at 15 fps). The export must keep dynamic shapes: a fixed 640x640
+    # input letterboxes 16:9 frames differently from torch and charged 3 more swipes wrong.
+    return os.environ.get("AVC_OPENVINO", "").lower() in ("1", "true", "yes")
+
+
+def openvino_dir(weights: Path) -> Path:
+    return weights.with_name(f"{weights.stem}_openvino_model")
 
 
 def poll_interval_seconds() -> float:
@@ -111,7 +123,13 @@ class YoloPredictor:
         try:
             from ultralytics import YOLO
 
-            self._model = YOLO(str(weights))
+            if use_openvino():
+                exported = openvino_dir(weights)
+                if not (exported / "metadata.yaml").is_file():  # exported once per checkpoint (~5 s)
+                    YOLO(str(weights)).export(format="openvino", dynamic=True)
+                self._model = YOLO(str(exported), task="detect")
+            else:
+                self._model = YOLO(str(weights))
         except ImportError as exc:
             raise ModelUnavailable(
                 "The ml dependency group is not installed. Run: uv sync --group ml"
@@ -191,6 +209,9 @@ class ModelReloader:
                 path.unlink()
             except OSError:
                 pass
+        for path in self.cache_dir.glob("*_openvino_model"):
+            if path != openvino_dir(keep):
+                shutil.rmtree(path, ignore_errors=True)
 
     def check_once(self, *, raise_on_error: bool = False) -> bool:
         """Check latest.json once. Downloads, warms up, reloads catalog, and swaps if changed."""

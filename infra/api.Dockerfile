@@ -12,8 +12,8 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
 COPY backend/app ./app
-# Shared Store as a top-level module; uvicorn adds /app to sys.path.
-COPY ml/scripts/store.py ./store.py
+# Shared Store and swipe vote as top-level modules; uvicorn adds /app to sys.path.
+COPY ml/scripts/store.py ml/scripts/swipe.py ./
 
 ENV PATH="/app/.venv/bin:$PATH"
 
