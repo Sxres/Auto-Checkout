@@ -387,15 +387,22 @@ export async function reportFailure(kioskId, reason) {
   }
 }
 
-export async function recognizeItems(frame) {
+export async function recognizeItems(frame, { stream, t } = {}) {
   // items: [{ key, name, price, art }]
   // detections: [{ label, x, y, w, h }] — box coords in % of the uploaded frame
+  // With a stream id and capture time (ms) the server runs the swipe vote: add (item to charge),
+  // review (flag reason) and skipped (a newer frame got there first) come back too.
   const body = new FormData()
   body.append('file', frame, 'frame.jpg')
+  if (stream) {
+    body.append('stream', stream)
+    body.append('t', String(t))
+  }
 
   let response
   try {
-    response = await fetch(`${API_URL}/recognize`, { method: 'POST', body, signal: timeout(5000) })
+    // A streamed frame is stale after 1.5 s: newer ones are already on their way.
+    response = await fetch(`${API_URL}/recognize`, { method: 'POST', body, signal: timeout(stream ? 1500 : 5000) })
   } catch {
     throw new RecognizeError('network', 'Could not reach the recognition service.')
   }

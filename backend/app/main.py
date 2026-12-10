@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
+from . import streams
 from .captures import router as captures_router
 from .catalog import product_for
 from .inference import (
@@ -120,6 +121,8 @@ def error(status: int, code: str, message: str) -> HTTPException:
 async def recognize(
     file: Annotated[UploadFile, File(...)],
     predictor: Annotated[Predictor, Depends(require_predictor)],
+    stream: Annotated[str | None, Form(max_length=64)] = None,  # the kiosk's stream id
+    t: Annotated[float | None, Form()] = None,  # the frame's capture time on the kiosk, ms
 ) -> RecognizeResponse:
     if not (file.content_type or "").startswith("image/"):
         raise error(415, "unsupported_media_type", "Upload a JPEG or PNG image.")
@@ -136,10 +139,22 @@ async def recognize(
 
     image = image.convert("RGB")
     width, height = image.size
+    size = ImageSize(width=width, height=height)
 
-    started = time.perf_counter()
-    raw_detections = await run_in_threadpool(predictor.predict, image)
-    telemetry.record_inference((time.perf_counter() - started) * 1000)
+    def timed_predict():
+        started = time.perf_counter()
+        result = predictor.predict(image)
+        telemetry.record_inference((time.perf_counter() - started) * 1000)
+        return result
+
+    streamed = stream is not None and t is not None
+    if streamed:
+        streams.arrive(stream, t)
+        raw_detections = await run_in_threadpool(streams.run_latest, stream, t, timed_predict)
+        if raw_detections is None:
+            return RecognizeResponse(items=[], detections=[], image=size, skipped=True)
+    else:
+        raw_detections = await run_in_threadpool(timed_predict)
 
     detections: list[Detection] = []
     for raw in raw_detections:
@@ -181,8 +196,9 @@ async def recognize(
             )
         )
 
-    return RecognizeResponse(
-        items=items,
-        detections=detections,
-        image=ImageSize(width=width, height=height),
-    )
+    response = RecognizeResponse(items=items, detections=detections, image=size)
+    if streamed:
+        top = (detections[0].sku, detections[0].confidence) if detections else None
+        verdict = streams.vote(stream, t, top, items[0] if items else None)
+        response.add, response.charge, response.review = verdict.add, verdict.charge, verdict.review
+    return response

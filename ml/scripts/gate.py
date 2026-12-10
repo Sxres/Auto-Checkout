@@ -6,7 +6,7 @@ Usage (inside the GPU container, or locally with the ml group):
         --gate runs/detect/retrain/gate.json --dataset <version>
 ml/scripts/retrain.py (#16) runs both for every retrain.
 
-Swipes are scored the way the kiosk charges (frontend/src/lib/state.svelte.js observe()): each clip is sampled
+Swipes are scored the way the kiosk charges (swipe.py, the vote the recognition API runs per kiosk): each clip is sampled
 at the kiosk's effective request rate by decoded timestamp (browser WebM headers have no duration), each
 frame's top box at conf >= CONF adds its confidence to its SKU, and the first SKU to reach VOTE_TO_ADD is
 charged; votes reset once no box has been seen for REARM_EMPTY_MS. A clip is right, wrong (charged as another
@@ -34,12 +34,11 @@ from pathlib import Path
 
 from annotate import frames, normalize
 from store import Store
+from swipe import VOTE_TO_ADD, Swipe
 
-# The kiosk's charging rule; keep these in step with frontend/src/lib/state.svelte.js
+# The kiosk's charging rule: the vote itself is swipe.py, shared with the recognition API.
 CONF = float(os.environ.get("AVC_CONF_THRESHOLD", "0.35"))  # backend/app/inference.py conf_threshold()
-VOTE_TO_ADD = 2.0  # state.svelte.js VOTE_TO_ADD
-REARM_EMPTY_MS = 450  # state.svelte.js REARM_EMPTY_MS
-FPS = 11  # the kiosk's effective request rate
+FPS = 15  # the kiosk's frame rate (Kiosk.svelte FRAME_MS)
 BATCH = 32
 VIDEO_SUFFIXES = {".mov", ".mp4", ".webm", ".mkv", ".avi", ".m4v"}
 OUTCOMES = ("right", "wrong", "rescan")
@@ -107,18 +106,9 @@ def frame_batches(video: Path):
 
 def charge(tops) -> str | None:
     """The SKU the kiosk charges for one clip. tops: (ms, (sku, conf) or None) per sampled frame."""
-    votes: Counter[str] = Counter()
-    empty_since = None
+    swipe = Swipe()
     for ms, top in tops:
-        if top is None:
-            empty_since = ms if empty_since is None else empty_since
-            if ms - empty_since >= REARM_EMPTY_MS:
-                votes.clear()
-            continue
-        empty_since = None
-        sku, conf = top
-        votes[sku] += conf
-        if votes[sku] >= VOTE_TO_ADD:
+        if sku := swipe.push(ms, top):
             return sku
     return None
 

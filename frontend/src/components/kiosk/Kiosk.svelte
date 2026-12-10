@@ -104,17 +104,20 @@
 
   // YOLO letterboxes to imgsz=640, so a larger upload is discarded server-side.
   const MAX_CAPTURE_EDGE = 640
-  const POLL_MS = 80
+  // 15 fps: quick swipes show the item for under half a second, too few frames for the vote at 5 fps.
+  // The retrain gate scores swipe clips at the same rate (ml/scripts/gate.py FPS).
+  const FRAME_MS = 67
 
   let videoSize = $state({ w: 0, h: 0 })
   let pollTimer
+  let capturing = false
+  const canvas = document.createElement('canvas')
 
   function captureFrame() {
     const vw = videoElement?.videoWidth ?? 0
     const vh = videoElement?.videoHeight ?? 0
     if (!vw || !vh) return Promise.resolve(null)
     const shrink = Math.min(1, MAX_CAPTURE_EDGE / Math.max(vw, vh))
-    const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(vw * shrink))
     canvas.height = Math.max(1, Math.round(vh * shrink))
     canvas.getContext('2d').drawImage(videoElement, 0, 0, canvas.width, canvas.height)
@@ -123,13 +126,18 @@
 
   async function watch() {
     if (!mounted) return
-    if (cameraState === 'live' && !app.modal) {
+    // Scheduled first, so the encode and upload don't stretch the frame interval.
+    pollTimer = setTimeout(watch, FRAME_MS)
+    if (capturing || cameraState !== 'live' || app.modal) return
+    capturing = true
+    try {
+      const t = performance.now()
       const frame = await captureFrame()
-      // Not awaited: capture keeps running while a request is in flight. observe()
-      // drops the frame if the previous one has not returned yet.
-      if (frame) observe(frame)
+      // Not awaited: frames keep going while replies are pending. observe() caps the requests in flight.
+      if (frame) observe(frame, t)
+    } finally {
+      capturing = false
     }
-    if (mounted) pollTimer = setTimeout(watch, POLL_MS)
   }
 
   const count = $derived(cartCount())
