@@ -101,6 +101,7 @@ details.
 | Local RTX 4060 (laptop) | ~90 ms (incl. frame + HTTP) | ~200 ms (`VOTE_TO_ADD=1.5`) | ~11 req/s | Measured in #8 (`POLL_MS=80`, 640px edge) |
 | Compute Engine L4 (`us-central1-c`) | ~240 ms (cold single-shot; ~26 ms RTT) | _not measured_ | _not measured_ | #21 box, replaced by the CPU VM in #28 |
 | Compute Engine `c3-standard-8` CPU (`us-central1-a`) | 130 ms p50, 149 ms p90 (50 sequential requests, ~50 ms RTT) | ~300–400 ms estimated (2–3 frames to reach the 1.5 vote) | ~7.5 req/s | #28, 640×360 JPEG from a laptop; a new connection per request |
+| Laptop CPU, OpenVINO (`AVC_OPENVINO=1`) | 30 ms p50, 38 ms p90 (local, 15 fps stream, ≤3 in flight) | — | ~33 req/s | 70 swipe clips replayed: 63 right / 5 wrong / 2 rescan; torch on the same CPU: 47 ms a frame |
 
 ## Monitoring (issue #27)
 
@@ -204,18 +205,26 @@ All errors use `{"detail": {"code": "...", "message": "..."}}`.
 ## Swipe recognition
 
 The kiosk recognizes continuously — there is no scan button. While the camera is live and no modal
-is open it captures a frame every 80ms. Capture is not blocked on the response, so a new frame is
-grabbed while a request is in flight; `observe()` drops a frame if the previous one has not
-returned. Effective rate is ~11 requests/s against a warm model.
+is open it captures a frame every 67 ms (15 fps) and sends it with its stream id (new per basket) and
+capture time, with up to 3 requests in flight. Replies can return out of order: the kiosk shows only
+the newest frame's boxes. At 5 fps a quick swipe left too few frames for the vote: the original four
+products got 9 of 20 swipe clips right at 5 fps and 17 at 11–15 fps.
+
+The vote runs on the server, per stream (`backend/app/streams.py`, rule in `ml/scripts/swipe.py`, which
+the retrain gate also uses). Frames vote in capture order; a frame whose stream already has a newer
+frame waiting is skipped before inference (`skipped: true`), so a slow box drops frames instead of
+falling behind. The reply carries `add` (the charged item, repeated until it leaves the frame) and
+`charge` (the stream's charge count; the kiosk adds once per new count, so a lost reply can't lose a
+charge), plus `review` when the frame is worth sending to the review queue. A request without
+`stream` and `t` gets none of this, and the kiosk falls back to voting itself against such a server.
 
 Frames are capped at **640px** on the long edge. YOLO letterboxes to `imgsz=640` regardless, so a
 larger upload is discarded server-side while costing encode time, bandwidth, and decode. Measured
 on the four held-out products, 640 vs 1280 gave the same SKU every time, confidence within ±0.01,
 and boxes within ~2 percentage points, at roughly a third of the bytes (~25 KB vs ~100 KB).
 
-Charging follows the swipe voting already validated in `ml/scripts/evaluate.py`: each frame's
-top detection adds its confidence to that SKU, and once a SKU's total reaches **1.5** it is added
-to the basket. Scanning the same SKU again increments its quantity. Measured time from an item
+Each frame's top detection adds its confidence to that SKU, and once a SKU's total reaches **2.0**
+it is added to the basket. Scanning the same SKU again increments its quantity. Measured time from an item
 entering view to being charged: ~200ms.
 
 After an item is charged, further detections are ignored until the frame has been empty for
@@ -224,8 +233,8 @@ item being charged repeatedly while it sits in frame. This guard is deliberately
 frame-count-based**: a frame count would shrink as the poll rate rose, letting a brief detection
 dropout re-arm and charge the same item twice. An empty frame never changes the basket.
 
-Tunable constants: `VOTE_TO_ADD` and `REARM_EMPTY_MS` in `frontend/src/lib/state.svelte.js`,
-`POLL_MS` and `MAX_CAPTURE_EDGE` in `Kiosk.svelte`. Raising `VOTE_TO_ADD` demands more agreeing
+Tunable constants: `VOTE_TO_ADD` and `REARM_EMPTY_MS` in `ml/scripts/swipe.py` (mirrored in the kiosk's
+fallback vote in `frontend/src/lib/state.svelte.js`), `FRAME_MS` and `MAX_CAPTURE_EDGE` in `Kiosk.svelte`. Raising `VOTE_TO_ADD` demands more agreeing
 frames — slower, but fewer wrong charges given the known Coca-Cola/ketchup confusion.
 
 ## Running a local request

@@ -335,7 +335,7 @@ The 4060 row was gated at `VOTE_TO_ADD` 2.5.
 The best seed of that run (seed 2), replayed through the kiosk rule on the 25 swipe clips at conf 0.35, as
 right / wrong / rescan:
 
-| Vote | 11 fps (kiosk today) | 15 fps | 30 fps |
+| Vote | 11 fps (kiosk then) | 15 fps | 30 fps |
 | --- | --- | --- | --- |
 | 2.5 | 18 / 0 / 7 | 19 / 0 / 6 | 22 / 1 / 2 |
 | **2.0** | **19 / 0 / 6** | 21 / 0 / 4 | 22 / 1 / 2 |
@@ -349,6 +349,9 @@ setting reaches 23/25: a few clips show the product in only 1–2 frames even at
 out of reach on these clips, and the MVP gate uses 75% (MIN_ACCURACY in gate.py). Under these rules seed 2 of
 the 4060 run (19 / 0 / 6, every product at least one right) would have been promoted over the starter model (12 / 4 / 9
 at 2.0). Raise the floor once the kiosk sends 15 fps or the weak clips are re-recorded.
+
+The kiosk now sends 15 fps and the gate scores at 15 fps (`FPS` in gate.py). The live model 20261205T060333Z on
+all 70 swipe clips at 2.0: 64 right / 5 wrong / 1 rescan at 15 fps, 54 / 4 / 12 at 5 fps (the old loop on the CPU box).
 
 ## Results
 
