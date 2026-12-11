@@ -56,9 +56,10 @@ def model_path() -> Path:
 
 
 def conf_threshold() -> float:
-    # High enough to drop spurious boxes on non-products; close-up product scans score ~0.45+.
+    # High enough to drop spurious boxes and weak wrong-class detections on fast swipes, while keeping
+    # detections in [0.55, 0.60) eligible for low-confidence review flagging (AVC_LOW_CONFIDENCE=0.6).
     # The retrain gate (ml/scripts/gate.py) reads the same variable, so it charges swipes like the kiosk.
-    return float(os.environ.get("AVC_CONF_THRESHOLD", "0.35"))
+    return float(os.environ.get("AVC_CONF_THRESHOLD", "0.45"))
 
 
 def use_openvino() -> bool:

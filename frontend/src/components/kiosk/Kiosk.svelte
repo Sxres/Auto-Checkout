@@ -20,6 +20,7 @@
   } from '../../lib/state.svelte.js'
   import { money } from '../../lib/data.js'
   import { focusDialog } from '../../lib/dialog.js'
+  import { keepScannerAudioReady, unlockScannerBeep } from '../../lib/sound.js'
 
   const MAX_QTY = 20
   const qtyOptions = (current) => {
@@ -41,6 +42,7 @@
 
   async function startCamera() {
     if (cameraState === 'starting' || cameraState === 'live') return
+    unlockScannerBeep()
     cameraState = 'starting'
     cameraError = ''
 
@@ -98,11 +100,13 @@
 
   onMount(() => {
     mounted = true
+    const stopAudioGuard = keepScannerAudioReady()
     if (app.settings.autoStart) startCamera()
     watch()
     const heartbeat = setInterval(beat, HEARTBEAT_MS)
     return () => {
       mounted = false
+      stopAudioGuard()
       clearTimeout(pollTimer)
       clearInterval(heartbeat)
       stopCamera()

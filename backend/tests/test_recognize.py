@@ -464,9 +464,9 @@ def test_stream_votes_server_side_and_charges_once_per_swipe():
     from app import streams
 
     streams.reset()
-    predictor = FakePredictor([RawDetection(0, 0.8, (64, 48, 192, 240))])
+    predictor = FakePredictor([RawDetection(0, 0.9, (64, 48, 192, 240))])
     bodies = [stream_post(predictor, "k1", t) for t in (0, 67, 134, 201)]
-    # 0.8 x 3 >= 2.0: charged once (charge 1), repeated while in view so one lost reply doesn't lose it
+    # 0.9 x 3 >= 2.5: charged once (charge 1), repeated while in view so one lost reply doesn't lose it
     assert [(b["add"] and b["add"]["sku"], b["charge"]) for b in bodies] == [
         (None, 0),
         (None, 0),
@@ -484,8 +484,9 @@ def test_stream_votes_server_side_and_charges_once_per_swipe():
     for t in (300, 800):
         stream_post(predictor, "k1", t)
     predictor.detections = [RawDetection(0, 1.0, (64, 48, 192, 240))]
-    first, second = (stream_post(predictor, "k1", t) for t in (900, 967))
-    assert first["add"] is None and (second["add"]["sku"], second["charge"]) == ("COKE-330", 2)
+    first, second, third = (stream_post(predictor, "k1", t) for t in (900, 967, 1034))
+    assert first["add"] is None and second["add"] is None
+    assert (third["add"]["sku"], third["charge"]) == ("COKE-330", 2)
 
 
 def test_stream_flags_one_low_confidence_frame_per_swipe():

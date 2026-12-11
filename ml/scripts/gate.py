@@ -37,7 +37,7 @@ from store import Store
 from swipe import VOTE_TO_ADD, Swipe
 
 # The kiosk's charging rule: the vote itself is swipe.py, shared with the recognition API.
-CONF = float(os.environ.get("AVC_CONF_THRESHOLD", "0.35"))  # backend/app/inference.py conf_threshold()
+CONF = float(os.environ.get("AVC_CONF_THRESHOLD", "0.55"))  # backend/app/inference.py conf_threshold()
 FPS = 15  # the kiosk's frame rate (Kiosk.svelte FRAME_MS)
 BATCH = 32
 VIDEO_SUFFIXES = {".mov", ".mp4", ".webm", ".mkv", ".avi", ".m4v"}

@@ -9,9 +9,8 @@ from collections import Counter
 
 # Each frame's top box adds its confidence to its product; the first product to reach VOTE_TO_ADD is
 # charged. A higher vote demands more sustained, confident agreement, so a fleeting false positive
-# doesn't ring up. 2.0 at 15 fps: 64/70 swipe clips right, 5 wrong, 1 rescan on model 20261205T060333Z;
-# 2.5 and 3.0 trade rescans for no fewer wrong charges (plan, 2026-12-09).
-VOTE_TO_ADD = 2.0
+# doesn't ring up.
+VOTE_TO_ADD = 2.5
 # Time-based, not frame-count-based, so re-arming does not speed up with the frame rate and a brief
 # detection dropout cannot charge the same item twice.
 REARM_EMPTY_MS = 450

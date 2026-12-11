@@ -2,8 +2,9 @@
 // body with a real fetch once the backend exists. The return shapes are the
 // contract the UI consumes; keep them stable when wiring real data.
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
-const CAPTURE_URL = import.meta.env.VITE_CAPTURE_API_URL
+const stripTrailingSlash = (url) => url?.replace(/\/+$/, '')
+const API_URL = stripTrailingSlash(import.meta.env.VITE_API_URL ?? 'http://localhost:8000')
+const CAPTURE_URL = stripTrailingSlash(import.meta.env.VITE_CAPTURE_API_URL)
 const MONITOR_URL = CAPTURE_URL ?? API_URL
 
 export class RecognizeError extends Error {

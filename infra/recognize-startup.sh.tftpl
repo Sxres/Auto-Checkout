@@ -123,11 +123,12 @@ docker rm -f avc-gpu 2>/dev/null || true
 docker run -d \
   --name avc-gpu \
   --restart unless-stopped \
+  -p 80:8000 \
   -p 8000:8000 \
   -e AVC_STORE="gs://$BUCKET_NAME" \
   -e AVC_MODEL_PATH="gs://$BUCKET_NAME/models/latest.json" \
   -e AVC_CORS_ORIGINS="$CORS_ORIGINS" \
-  -e AVC_CONF_THRESHOLD="0.35" \
+  -e AVC_CONF_THRESHOLD="0.55" \
   -e AVC_OPENVINO=1 \
   -e AVC_ACTIVITY_FILE=/run/avc-idle/last-detection \
   -v /var/cache/avc-models:/tmp/avc-models \

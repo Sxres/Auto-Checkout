@@ -31,25 +31,32 @@
 
   const categoryFilterOptions = ['All categories', ...CATEGORIES]
   const statusFilterOptions = ['All statuses', 'Ready', 'Needs images', 'Retired']
+  const statusRank = (p) => (p.status === 'Retired' || p.retired ? 2 : p.status === 'Ready' ? 0 : 1)
   const MIN_ROW_H = 52
   const IDEAL_ROW_H = 54
 
   const thumbBg = { chip: 'var(--chip)', beige: 'var(--beige)', green: 'var(--green-bg)', amber: 'var(--amber-bg)' }
   const artFor = { Dairy: 'milk', 'Dairy alternatives': 'milk', Produce: 'apple', Drinks: 'water', Snacks: 'bar' }
 
-  const liveProducts = $derived(app.products.filter((p) => p.status !== 'Retired'))
+  const liveProducts = $derived(
+    app.products
+      .filter((p) => p.status !== 'Retired' && !p.retired)
+      .sort((a, b) => statusRank(a) - statusRank(b)),
+  )
   const liveProductOptions = $derived(liveProducts.map((p) => ({ value: p.sku, label: p.name })))
   const readyCount = $derived(liveProducts.filter((p) => p.status === 'Ready').length)
   const needCount = $derived(liveProducts.filter((p) => p.status === 'Needs images').length)
   const categoryCount = $derived(new Set(app.products.map((p) => p.category)).size)
   const filtered = $derived(
-    app.products.filter((p) => {
-      const q = search.trim().toLowerCase()
-      const matchQ = !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)
-      const matchC = category === 'All categories' || p.category === category
-      const matchS = status === 'All statuses' || p.status === status
-      return matchQ && matchC && matchS
-    }),
+    app.products
+      .filter((p) => {
+        const q = search.trim().toLowerCase()
+        const matchQ = !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)
+        const matchC = category === 'All categories' || p.category === category
+        const matchS = status === 'All statuses' || p.status === status
+        return matchQ && matchC && matchS
+      })
+      .sort((a, b) => statusRank(a) - statusRank(b)),
   )
   const pageSize = $derived(tbodyHeight > 0 ? Math.max(4, Math.floor(tbodyHeight / MIN_ROW_H)) : 8)
   const rowHeight = $derived(

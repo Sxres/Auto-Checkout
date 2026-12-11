@@ -14,7 +14,7 @@ rather than failing at import time.
 | --- | --- | --- |
 | `AVC_MODEL_PATH` | `ml/model/best.pt` | Local `.pt` checkpoint, or a pointer JSON (`gs://<bucket>/models/latest.json` or local `models/latest.json`) |
 | `AVC_STORE` | _(unset; repo `catalog.json`)_ | Store root (`gs://<bucket>` or local dir) whose `catalog.json` maps class IDs to names/prices (#20) |
-| `AVC_CONF_THRESHOLD` | `0.35` | Minimum detection confidence |
+| `AVC_CONF_THRESHOLD` | `0.55` | Minimum detection confidence |
 | `AVC_MODEL_POLL_SECONDS` | `60` | Poll interval when `AVC_MODEL_PATH` points to `latest.json` |
 | `AVC_MODEL_CACHE_DIR` | `<tmp>/avc-models` | Local disk directory for weights downloaded from `latest.json` |
 | `AVC_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed kiosk origins |
@@ -225,7 +225,7 @@ larger upload is discarded server-side while costing encode time, bandwidth, and
 on the four held-out products, 640 vs 1280 gave the same SKU every time, confidence within ±0.01,
 and boxes within ~2 percentage points, at roughly a third of the bytes (~25 KB vs ~100 KB).
 
-Each frame's top detection adds its confidence to that SKU, and once a SKU's total reaches **2.0**
+Each frame's top detection adds its confidence to that SKU, and once a SKU's total reaches **2.5**
 it is added to the basket. Scanning the same SKU again increments its quantity. Measured time from an item
 entering view to being charged: ~200ms.
 

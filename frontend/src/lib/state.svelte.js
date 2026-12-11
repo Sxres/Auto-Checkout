@@ -1,6 +1,9 @@
 import { tick } from 'svelte'
 import * as api from './api.js'
 import { DEFAULT_THEME, applyTheme, isValidTheme } from './themes.js'
+import { preloadScannerBeep, unlockScannerBeep, playScannerBeep } from './sound.js'
+
+preloadScannerBeep()
 
 const KEY = 'avc-console-v1'
 
@@ -457,6 +460,7 @@ export function markStaffCalled() {
 }
 
 export function startCheckout() {
+  unlockScannerBeep()
   app.cart = []
   app.detections = []
   app.phase = 'empty'
@@ -482,7 +486,7 @@ const SCAN_ERRORS = {
 // top box adds its confidence to its product, and the first to reach VOTE_TO_ADD is charged; votes reset
 // once the frame has been empty for REARM_EMPTY_MS. Same rule as ml/scripts/swipe.py.
 // shortcut: delete the client vote once every recognition box runs the stream-aware /recognize.
-const VOTE_TO_ADD = 2.0
+const VOTE_TO_ADD = 2.5
 const REARM_EMPTY_MS = 450
 const LOW_CONF_THRESHOLD = 0.6 // matches AVC_LOW_CONFIDENCE in backend/app/telemetry.py
 const REVIEW_COOLDOWN_MS = 10_000
@@ -528,17 +532,13 @@ function queueUncertainScan(frame, detection, item, reason) {
   })
 }
 
-const scannerBeep = new Audio('/sounds/scanner-beep.wav')
-
 function addToBasket(item) {
   checkoutFirstScanAt ??= Date.now()
   const existing = app.cart.find((i) => i.key === item.key)
   if (existing) existing.qty += 1
   else app.cart.push({ ...item, qty: 1 })
   app.phase = 'items'
-  scannerBeep.currentTime = 0
-  // Rejected until the first user gesture; the kiosk start tap unlocks it.
-  scannerBeep.play().catch(() => {})
+  playScannerBeep()
 }
 
 function chargeScan(frame, detection, item) {
@@ -687,6 +687,7 @@ export function confirmCheckout() {
 }
 
 export function clearBasket() {
+  unlockScannerBeep()
   app.cart = []
   app.detections = []
   app.phase = 'empty'

@@ -297,9 +297,9 @@ uv run --group ml python ml/scripts/retrain.py ml/data/bucket             # loca
    are never blurred. On dataset `20261204T222333Z` (70 clips, RTX 4060) seed 0 went from 57 right and 4 wrong without blur to
    64 right and 3 wrong with it; blur seeds 1 and 2 got 54 and 58, so the gain varies by seed. White Monster, the
    product most often charged as another (as Redbull), went from 2 or 3 of 5 right to 3–5 of 5. Val mAP50 stayed at about 0.80. The plain `yolo train` command above has no blur.
-3. Score every seed on every swipe clip the way the kiosk charges ([`scripts/gate.py`](scripts/gate.py)): 11 frames/s
-   by decoded timestamp, each frame's top box at conf ≥ 0.35 (`AVC_CONF_THRESHOLD`) adds its confidence to its SKU, and
-   the first SKU to reach 2.0 (`VOTE_TO_ADD`) is charged; votes reset after 450 ms with no box (`REARM_EMPTY_MS`). Each
+3. Score every seed on every swipe clip the way the kiosk charges ([`scripts/gate.py`](scripts/gate.py)): 15 frames/s
+   by decoded timestamp, each frame's top box at conf ≥ 0.55 (`AVC_CONF_THRESHOLD`) adds its confidence to its SKU, and
+   the first SKU to reach 2.5 (`VOTE_TO_ADD`) is charged; votes reset after 450 ms with no box (`REARM_EMPTY_MS`). Each
    clip is right, wrong or rescan.
 4. Keep the seed with the most clips right (then fewest wrong, then val mAP50). Val mAP50 does not predict swipes: on
    2026-12-03 the seeds were within 0.01 of each other and got 13, 14 and 18 right. The current `latest` is scored on

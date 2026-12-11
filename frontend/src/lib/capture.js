@@ -25,7 +25,7 @@
 import { app } from './state.svelte.js'
 import { extFor } from './record.js'
 
-const CAPTURE_URL = import.meta.env.VITE_CAPTURE_API_URL
+const CAPTURE_URL = import.meta.env.VITE_CAPTURE_API_URL?.replace(/\/+$/, '')
 const KINDS = ['train', 'val', 'swipe']
 
 export class CaptureError extends Error {

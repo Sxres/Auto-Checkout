@@ -438,7 +438,7 @@ resource "google_compute_firewall" "gpu_allow" {
 
   allow {
     protocol = "tcp"
-    ports    = ["22", "8000"]
+    ports    = ["22", "80", "8000"]
   }
 
   source_ranges = var.allowed_cidrs
@@ -457,7 +457,7 @@ resource "google_compute_firewall" "gpu_deny_other" {
 
   deny {
     protocol = "tcp"
-    ports    = ["22", "8000"]
+    ports    = ["22", "80", "8000"]
   }
 
   source_ranges = ["0.0.0.0/0"]

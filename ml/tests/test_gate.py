@@ -124,7 +124,7 @@ def at_kiosk_rate(*tops, step=67):
 
 
 def test_charge_first_sku_to_reach_the_vote():
-    # B leads early but A reaches the vote (2.0) first
+    # B leads early but A reaches the vote (2.5) first
     tops = at_kiosk_rate(("B", 0.9), ("B", 0.9), ("A", 0.9), ("A", 0.9), ("A", 0.8), ("B", 0.9))
     assert gate.charge(tops) == "A"
     assert gate.charge(at_kiosk_rate(("A", 0.6), None, ("A", 0.6), ("A", 0.6))) is None
