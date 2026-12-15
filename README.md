@@ -140,6 +140,7 @@ for the capture contract and the annotation pipeline.
 
 | Path | Purpose |
 | --- | --- |
+| `docs/` | Final report, decision log, runbook, and model card |
 | `docs/screenshots/` | Screenshots used in this README |
 | `frontend/` | Svelte kiosk UI and manager console |
 | `backend/app/` | FastAPI routes and checkout business logic |
@@ -148,6 +149,23 @@ for the capture contract and the annotation pipeline.
 | `ml/` | Training configurations, notebooks, and scripts |
 | `ml/data/` | Local dataset files, ignored by Git |
 | `infra/` | Dockerfiles and deployment configuration |
+
+## Docs
+
+The [final report](docs/final_report.pdf), [decision log](docs/decision_log.md), [runbook](docs/runbook.md), and [model card](docs/model_card.md) are in `docs/`.
+
+## AI-Use Log
+
+Our team used OpenAI Codex, Claude Code, Gemini Antigravity, and Qwen during coding, debugging, and testing. We used them for initial repository scaffolding, boilerplate, syntax reference, and troubleshooting, and kept core design decisions, maturity ratings, and cost figures with the team.
+
+| Tool | Used for | How we checked it |
+| --- | --- | --- |
+| OpenAI Codex | Initial repository scaffolding (folder structure and initial project setup, PR #1) | Reviewed the generated layout and code, and verified the local stack and tests |
+| Claude Code | Boilerplate, syntax reference, and troubleshooting during coding, debugging, and testing | Reviewed each change, ran the tests and lint in CI, and tried the app by hand |
+| Gemini Antigravity | Boilerplate, syntax reference, and troubleshooting during coding, debugging, and testing | Reviewed each change, ran the tests and lint in CI, and tried the app by hand |
+| Qwen | Frontend coding help exclusively | Reviewed each change, ran the frontend build in CI, and tested the UI by hand |
+
+All accuracy, latency, and throughput figures in this project come from our own training and benchmarking runs, and the team analyzed those results without AI input.
 
 ## Checks
 
