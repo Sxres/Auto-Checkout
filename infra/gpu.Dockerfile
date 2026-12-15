@@ -32,6 +32,21 @@ COPY backend/app ./backend/app
 COPY ml/scripts ./ml/scripts
 COPY ml/configs ./ml/configs
 
+# Local Docker Compose only: download the live model's weights and its matching catalog from the
+# GitHub release and check their SHA-256, so /recognize answers without cloud access. The
+# recognition VM leaves these empty and loads the live model and catalog from the bucket instead.
+ARG MODEL_URL=
+ARG MODEL_SHA256=
+ARG CATALOG_URL=
+ARG CATALOG_SHA256=
+RUN if [ -n "$MODEL_URL" ]; then \
+      mkdir -p ml/model ml/data/pipeline \
+      && .venv/bin/python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "$MODEL_URL" ml/model/best.pt \
+      && echo "$MODEL_SHA256  ml/model/best.pt" | sha256sum -c - \
+      && .venv/bin/python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "$CATALOG_URL" ml/data/pipeline/catalog.json \
+      && echo "$CATALOG_SHA256  ml/data/pipeline/catalog.json" | sha256sum -c -; \
+    fi
+
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
