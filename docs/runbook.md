@@ -29,4 +29,6 @@ The recognition VM polls `models/latest.json` and hot-swaps the new weights with
 
 ## Rollback test
 
-Not recorded yet. Record the date, the version rolled back from and to, and the seconds from clicking promote to the first `/recognize` reply from the older model.
+- **Date:** 2026-12-14 (local Docker backend in pointer mode with OpenVINO on CPU and the default 60 s poll interval, `AVC_MODEL_POLL_SECONDS=60`).
+- **Rollback (`20261211T005348Z` → `20261209T223006Z`):** **43.9 s** from `POST /models/20261209T223006Z/promote` (47 ms HTTP reply, `GET /models` updated immediately) to the first `/recognize` reply served by `20261209T223006Z` (OpenVINO export took 2.7 s; container `RestartCount=0`).
+- **Restore (`20261209T223006Z` → `20261211T005348Z`):** **53.9 s** from `POST /models/20261211T005348Z/promote` (63 ms HTTP reply) to the first `/recognize` reply recognizing `PRD-017` (`Coca Cola Zero Sugar 355ml`, confidence `0.8758`) again.
