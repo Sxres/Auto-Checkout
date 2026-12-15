@@ -2,7 +2,17 @@ services:
   backend:
     build:
       context: .
-      dockerfile: infra/backend.Dockerfile
+      dockerfile: infra/gpu.Dockerfile
+      args:
+        MODEL_URL: https://github.com/Sxres/Auto-Checkout/releases/download/model-20261211T005348Z/best.pt
+        MODEL_SHA256: 749dedb6582e5a198f919935a7fa05be2ef50a5eee564f995b8d5be750b618a8
+        CATALOG_URL: https://github.com/Sxres/Auto-Checkout/releases/download/model-20261211T005348Z/catalog.json
+        CATALOG_SHA256: 04d348b71f07b6561d9ec6b37398d2677ea95ce905021653839c30185fd30f5e
+    environment:
+      AVC_OPENVINO: "1"
+      AVC_MODEL_PATH: ml/model/best.pt
+      AVC_STORE: ml/data/pipeline
+      AVC_CONF_THRESHOLD: "0.55"
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
   frontend:

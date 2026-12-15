@@ -6,7 +6,8 @@
 **/.ruff_cache
 **/node_modules
 **/dist
-docs
+docs/**
+!docs/demo.mp4
 ml/**
 !ml/scripts/**
 !ml/configs/**

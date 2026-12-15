@@ -58,23 +58,18 @@ a minute of phone video per item.
 
 ## Run Locally
 
-Clone the repository and copy the example environment file.
+Two commands clone the repository and start the kiosk, the API, and the live model with Docker Compose.
 
 ```bash
 git clone https://github.com/Sxres/Auto-Checkout.git
-cd Auto-Checkout
-cp .env.example .env
+docker compose -f Auto-Checkout/docker-compose.yml up --build
 ```
 
-### With Docker Compose
-
-```bash
-docker compose up --build
-```
-
-The kiosk opens at [localhost:5173](http://localhost:5173). The API health check is at [localhost:8000/health](http://localhost:8000/health). Adjust the ports in the local environment file if needed.
+The kiosk opens at [localhost:5173](http://localhost:5173), and the API answers at [localhost:8000/health](http://localhost:8000/health). The first build downloads PyTorch and takes several minutes. The build downloads the live model (version 20261211T005348Z, 6 products) and its product catalog from the repository's `model-20261211T005348Z` release and checks their SHA-256. The API serves the model with OpenVINO on the CPU, so swiping one of those 6 products gets a real prediction. To change the ports, copy `.env.example` to `.env` in the repository folder and edit it.
 
 ### With uv and Node.js
+
+To run without Docker, clone the repository and work from its folder.
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node.js 22.12 or later. From the repository root, start the API in one terminal. The Python version is pinned in `.python-version`; uv fetches it automatically if it is not already installed.
 
