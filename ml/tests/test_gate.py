@@ -85,9 +85,9 @@ FIVE = ["COKE-330", "HEINZ-570", "BJ-473", "NUT-750", "PRD-004"]
 
 
 def test_decide_promotes_at_the_thresholds_and_not_worse_than_latest():
-    # 23/25 right (92%), 2 wrong (8%), latest had 22 right
-    cand = summary({s: (5, 0, 0) for s in FIVE[:3]} | {"NUT-750": (4, 1, 0), "PRD-004": (4, 1, 0)})
-    base = summary({s: (5, 0, 0) for s in FIVE[:4]} | {"PRD-004": (2, 0, 3)})
+    # 18/20 right (90%), 1 wrong (5%), latest had 17 right
+    cand = summary({s: (4, 0, 0) for s in FIVE[:3]} | {"NUT-750": (3, 1, 0), "PRD-004": (3, 0, 1)})
+    base = summary({s: (4, 0, 0) for s in FIVE[:4]} | {"PRD-004": (1, 0, 3)})
     ok, reasons = gate.decide(cand, base)
     assert ok, reasons
 
@@ -96,7 +96,7 @@ def test_decide_refuses_on_accuracy_and_wrong_charges():
     cand = summary({s: (4, 0, 1) for s in FIVE[:4]} | {"PRD-004": (2, 3, 0)})  # 18 right, 3 wrong
     ok, reasons = gate.decide(cand, None)
     assert not ok
-    assert any("below the 75% floor" in r for r in reasons)
+    assert any("below the 90% floor" in r for r in reasons)
     assert any("3/25 swipe clips charged the wrong product" in r for r in reasons)
 
 
@@ -112,9 +112,10 @@ def test_decide_first_model_and_edge_rules():
     ok, reasons = gate.decide(summary({s: (5, 0, 0) for s in FIVE}), None)
     assert ok and "no published model to compare against" in reasons
     assert gate.decide(summary({}), None)[0] is False
-    # 15/20 is exactly the floor; one product with nothing right still fails
-    assert gate.decide(summary({"A": (15, 2, 3)}), None)[0] is True
-    assert gate.decide(summary({"A": (14, 2, 4)}), None)[0] is False
+    # 18/20 right and 1/20 wrong are exactly the limits; one product with nothing right still fails
+    assert gate.decide(summary({"A": (18, 1, 1)}), None)[0] is True
+    assert gate.decide(summary({"A": (17, 1, 2)}), None)[0] is False
+    assert gate.decide(summary({"A": (18, 2, 0)}), None)[0] is False
     ok, reasons = gate.decide(summary({"A": (15, 0, 0), "NEW-001": (0, 0, 1)}), None)
     assert not ok and any("NEW-001" in r for r in reasons)
 

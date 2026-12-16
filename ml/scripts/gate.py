@@ -14,8 +14,8 @@ product) or rescan (nothing charged). The published model (models/latest.json) i
 
 The candidate passes when all of these hold:
   1. the dataset has swipe clips to judge;
-  2. at least --min-accuracy of the clips are right (default 0.75, i.e. 19 of 25);
-  3. at most --max-wrong of the clips charge the wrong product (default 0.10, i.e. 2 of 25);
+  2. at least --min-accuracy of the clips are right (default 0.90, i.e. 27 of 30);
+  3. at most --max-wrong of the clips charge the wrong product (default 0.05, i.e. 1 of 30);
   4. every SKU with swipe clips gets at least one right (catches a new product that was not learned);
   5. it is no worse than the current model: more right, or as many right and no more wrong.
 
@@ -42,10 +42,9 @@ FPS = 15  # the kiosk's frame rate (Kiosk.svelte FRAME_MS)
 BATCH = 32
 VIDEO_SUFFIXES = {".mov", ".mp4", ".webm", ".mkv", ".avi", ".m4v"}
 OUTCOMES = ("right", "wrong", "rescan")
-# MVP floor (2026-12-03): 0.90 was out of reach on the current clips at any vote or conf (best 22 of 25, ml/README.md).
-# shortcut: raise it once the 15 fps kiosk loop or re-recorded clips get there.
-MIN_ACCURACY = 0.75
-MAX_WRONG = 0.10
+# The project's targets (#16). Ran at 0.75 and 0.10 from 2026-12-03 while the pipeline was tested (docs/decision_log.md).
+MIN_ACCURACY = 0.90
+MAX_WRONG = 0.05
 
 
 def sha256(path: Path) -> str:
@@ -178,7 +177,7 @@ def decide(
     passed, reasons = True, []
     right, wrong = candidate["right"], candidate["wrong"]
     acc = f"{right}/{n} swipe clips right ({right / n:.0%})"
-    if right < min_accuracy * n - 1e-9:  # tolerance: 0.75 * 4 must allow 3
+    if right < min_accuracy * n - 1e-9:  # tolerance: 0.9 * 20 must allow 18
         passed = False
         reasons.append(f"{acc}, below the {min_accuracy:.0%} floor")
     else:

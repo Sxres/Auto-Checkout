@@ -304,7 +304,7 @@ uv run --group ml python ml/scripts/retrain.py ml/data/bucket             # loca
 4. Keep the seed with the most clips right (then fewest wrong, then val mAP50). Val mAP50 does not predict swipes: on
    2026-12-03 the seeds were within 0.01 of each other and got 13, 14 and 18 right. The current `latest` is scored on
    the same clips.
-5. Promote if at least 75% of clips are right (19 of 25; see below), at most 10% are wrong, every product gets at least one clip right, and
+5. Promote if at least 90% of clips are right (27 of 30), at most 5% are wrong (1 of 30), every product gets at least one clip right, and
    it is no worse than `latest` (more right, or as many right and no more wrong).
 6. [`scripts/publish_model.py`](scripts/publish_model.py) uploads `best.pt` and `report.json` and, only if the gate
    passed, writes `models/latest.json` last. The box serves it within about a minute.
@@ -345,10 +345,11 @@ right / wrong / rescan:
 
 Below 2.0, a lower vote at 11 fps mostly turns rescans into wrong charges, so 2.0 is the lowest vote that adds no
 wrong charges. The confidence floor (0.25–0.5) moves results by about one clip; the frame rate matters more. No
-setting reaches 23/25: a few clips show the product in only 1–2 frames even at 30 fps. So the issue's 90% floor is
-out of reach on these clips, and the MVP gate uses 75% (MIN_ACCURACY in gate.py). Under these rules seed 2 of
+setting reaches 23/25: a few clips show the product in only 1–2 frames even at 30 fps. So the issue's 90% floor was
+out of reach on these clips, and from 2026-12-03 the gate ran at 75% right and 10% wrong so the full pipeline could be
+tested while the model improved. It is now back at 90% and 5% (MIN_ACCURACY and MAX_WRONG in gate.py). Under the 75% rules seed 2 of
 the 4060 run (19 / 0 / 6, every product at least one right) would have been promoted over the starter model (12 / 4 / 9
-at 2.0). Raise the floor once the kiosk sends 15 fps or the weak clips are re-recorded.
+at 2.0).
 
 The kiosk now sends 15 fps and the gate scores at 15 fps (`FPS` in gate.py). The live model 20261205T060333Z on
 all 70 swipe clips at 2.0: 64 right / 5 wrong / 1 rescan at 15 fps, 54 / 4 / 12 at 5 fps (the old loop on the CPU box).
