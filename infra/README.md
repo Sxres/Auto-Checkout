@@ -32,7 +32,7 @@ kiosk needs 11–15. Training no longer shares a machine with the kiosk.
 | `google_pubsub_subscription.raw_uploads` | Direct authenticated push subscription to the annotator with a 600 s ack deadline (matching the annotator timeout), 60–600 s exponential retry backoff, and a 30 minute retention cap so poison messages never loop overnight. |
 | `google_artifact_registry_repository.images` | The `auto-checkout` Docker repository for `api`, `annotator`, and `gpu` images. |
 | `google_compute_instance.recognize` | Recognition VM `avc-recognize`: `recognize_machine_type` (default `c3-standard-8`, no GPU) on Debian 12, 50 GB disk. Startup script ([`recognize-startup.sh.tftpl`](recognize-startup.sh.tftpl)) pulls `gpu:latest` and runs FastAPI + YOLO on `:8000` watching `gs://<bucket>/models/latest.json`; it stops itself after 15 minutes with no product detected. |
-| `google_compute_instance.gpu` | Training VM `avc-gpu`: `gpu_machine_type` (default `g2-standard-4`) + 1× `nvidia-l4` on the Deep Learning VM image, stopped by default. Every boot runs one retrain ([`train-startup.sh.tftpl`](train-startup.sh.tftpl): `python -m app.training` in `gpu:latest`) and powers off; `max_run_duration` stops it after 90 minutes whatever happens. Progress goes to `gs://<bucket>/training/status.json`. |
+| `google_compute_instance.gpu` | Training VM `avc-gpu`: `gpu_machine_type` (default `g2-standard-4`) + 1× `nvidia-l4` on the Deep Learning VM image, stopped by default. Every boot runs one retrain ([`train-startup.sh.tftpl`](train-startup.sh.tftpl): `python -m app.training` in `gpu:latest`) and powers off; `max_run_duration` stops it after 180 minutes whatever happens. Progress goes to `gs://<bucket>/training/status.json`. |
 | `google_compute_address.gpu` | Regional static external IP of the recognition VM, so the kiosk's `VITE_API_URL` survives stop and start (it was the #21 box's; the name is kept so the address is). |
 | `google_compute_firewall.gpu_allow` + `gpu_deny_other` | Allows TCP `8000` and `22` only from `allowed_cidrs` (priority 900) and explicitly denies all other sources (priority 950, overriding `default-allow-ssh`). |
 | `google_billing_budget.project` (optional) | Monthly project budget emailing the billing admins at 50/90/100% spend. Created only when `billing_account_id` is set — see [Billing safety](#billing-safety). |
@@ -128,7 +128,7 @@ Four layers keep a forgotten VM from draining credits:
 1. **Idle stop** (above) — the recognition VM stops itself after 15 minutes with no product detected, even with a kiosk tab left open. A failed stop
    is logged loudly (`journalctl -t avc-idle-stop`) and retried every minute.
 2. **One run per boot** — the training VM powers off when its retrain ends or fails, and
-   `max_run_duration` stops it after 90 minutes regardless (a 3-seed run is ~45 min with boot).
+   `max_run_duration` stops it after 180 minutes regardless (raised from 90 minutes so 3-seed runs with motion blur can finish).
 3. **Manual stop** — `infra/vm.sh stop` after a session; `infra/vm.sh status` shows both VMs.
 4. **Budget alerts** — set `billing_account_id` in `terraform.tfvars` and the stack creates a
    monthly project budget (`monthly_budget_amount`, default 50 in `budget_currency`) that emails

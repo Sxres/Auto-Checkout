@@ -424,11 +424,11 @@ def test_publish_model_enforces_passed_gate_and_matching_checksum(tmp_path):
     # Refuses a failed gate
     failed_gate = {
         "passed": False,
-        "reasons": ["below the 75% floor"],
+        "reasons": ["below the 90% floor"],
         "weights_sha256": publish_model.sha256(weights),
         "candidate": {"clips": 4, "right": 2, "accuracy": 0.5, "per_sku": {}},
         "baseline": None,
-        "rules": {"min_accuracy": 0.75, "tolerance": 1, "conf": 0.25},
+        "rules": {"min_accuracy": 0.9, "tolerance": 1, "conf": 0.25},
     }
     with pytest.raises(publish_model.GateRefused, match="Gate failed"):
         publish_model.publish(weights, str(store_dir), version="v2", dataset="ds2", gate=failed_gate)
