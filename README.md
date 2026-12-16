@@ -16,7 +16,7 @@ Payment is simulated, the point of the demo is the closed vision loop.
 
 ### 1. Swipe to scan
 
-The kiosk polls the webcam every 80 ms. Each frame's top detection adds confidence to that
+The kiosk captures a webcam frame every 67 ms (15 fps). Each frame's top detection adds confidence to that
 product, and the first product to clear the vote threshold is charged, so a fleeting false
 positive never rings up. Ambiguous swipes and items removed at the kiosk quietly capture a frame
 for review without interrupting checkout.
@@ -46,6 +46,10 @@ watches API latency, model health, and alerts, and the catalog onboards new prod
 a minute of phone video per item.
 
 ![Manager overview with checkout chart, uptime history, and recent checkouts](docs/screenshots/manager-overview.png)
+
+## Architecture
+
+![Auto Vision Checkout 6-layer cloud architecture on GCP](docs/cloud-architecture.png)
 
 ## Tech Stack
 
@@ -135,7 +139,7 @@ for the capture contract and the annotation pipeline.
 
 | Path | Purpose |
 | --- | --- |
-| `docs/` | Final report, decision log, runbook, and model card |
+| `docs/` | Final report, cloud architecture diagram, decision log, runbook, model card, and load-test report |
 | `docs/screenshots/` | Screenshots used in this README |
 | `frontend/` | Svelte kiosk UI and manager console |
 | `backend/app/` | FastAPI routes and checkout business logic |
@@ -147,7 +151,7 @@ for the capture contract and the annotation pipeline.
 
 ## Docs
 
-The [final report](docs/final_report.pdf), [decision log](docs/decision_log.md), [runbook](docs/runbook.md), and [model card](docs/model_card.md) are in `docs/`.
+The [final report](docs/final_report.pdf), [cloud architecture diagram](docs/cloud-architecture.png), [decision log](docs/decision_log.md), [runbook](docs/runbook.md), [model card](docs/model_card.md), and [load-test report](docs/load-test.md) are in `docs/`.
 
 ## AI-Use Log
 
